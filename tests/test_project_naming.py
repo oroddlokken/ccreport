@@ -10,6 +10,8 @@ could reach).
 from __future__ import annotations
 
 import json
+import os
+import sqlite3
 import subprocess
 import types
 from pathlib import Path
@@ -53,7 +55,7 @@ def _git(*args: str, cwd: Path) -> None:
                    env={"GIT_CONFIG_GLOBAL": "/dev/null", "GIT_CONFIG_SYSTEM": "/dev/null",
                         "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.test",
                         "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@example.test",
-                        "PATH": "/usr/bin:/bin:/usr/local/bin:/opt/homebrew/bin"})
+                        "PATH": os.environ["PATH"]})
 
 
 class TestWorktreeCheckout:
@@ -72,17 +74,19 @@ class TestWorktreeCheckout:
 
 
 class TestDeletedWorktrees:
-    def test_a_deleted_worktree_is_named_after_its_checkout_not_the_container(
-        self, tmp_path, monkeypatch,
-    ):
-        """~/dev/work/<repo>: under a ~/dev root the container used to win."""
+    def test_a_remote_less_checkout_and_its_worktree_use_the_same_repo_root(self, tmp_path, monkeypatch):
         root = tmp_path / "dev"
         monkeypatch.setattr(project_identity, "_BASELINE_REPO_ROOT", root)
-        project_identity.repo_roots.cache_clear()
         _no_remotes(monkeypatch)
-        cwd = str(root / "work" / "calculator" / ".claude" / "worktrees" / "agent-a38d")
-        assert scan.project_for_cwd(cwd) == ("calculator", None)
-        assert project_identity.name_for_cwd(cwd) == "calculator"
+        checkout = root / "work" / "calculator"
+        worktree = checkout / ".claude" / "worktrees" / "agent-a38d"
+        checkout.mkdir(parents=True)
+        _git("init", "-q", cwd=checkout)
+        for cwd in (checkout, worktree):
+            assert scan.project_for_cwd(str(cwd)) == ("work", None)
+            assert project_identity.name_for_cwd(str(cwd)) == "work"
+        checkout.rename(root / "moved")
+        assert scan.project_for_cwd(str(worktree)) == scan.project_for_cwd(str(checkout))
 
     def test_a_deleted_worktree_takes_the_remote_its_checkout_still_has(
         self, tmp_path, monkeypatch,
@@ -177,17 +181,44 @@ class TestScratchpad:
         _no_remotes(monkeypatch)
         assert scan.project_for_cwd(_scratchpad(base + "/x.y")) == ("scratchpad", None)
 
-    def test_the_cache_is_only_read_when_the_disk_cannot_answer(self, tmp_path, monkeypatch):
-        real = tmp_path.resolve() / "proj"
+    def test_disk_and_cache_must_agree_and_the_index_is_loaded_once(self, tmp_path, monkeypatch):
+        base = tmp_path.resolve()
+        real = base / "a-b"
         real.mkdir()
-
-        def boom():
-            raise AssertionError("read the cache for a scratchpad the disk answered")
-
-        monkeypatch.setattr(scan, "load_known_cwds", boom)
+        reads = []
+        monkeypatch.setattr(scan, "load_known_cwds", lambda: reads.append(1) or {str(base / "a.b")})
         _no_remotes(monkeypatch)
-        assert scan.project_for_cwd(_scratchpad(str(real))) == ("proj", None)
-        assert scan.project_for_cwd(str(real)) == ("proj", None)
+        assert scan.project_for_cwd(str(real)) == ("a-b", None)
+        assert reads == []
+        assert scan.project_for_cwd(_scratchpad(str(real))) == ("scratchpad", None)
+        assert scan.project_for_cwd(_scratchpad(str(real), uid=502)) == ("scratchpad", None)
+        assert reads == [1]
+
+    @pytest.mark.parametrize("pad_first", [True, False])
+    @pytest.mark.parametrize("batch_size", [1, 250])
+    def test_a_new_log_can_identify_a_scratchpad_in_the_same_refresh(
+        self, tmp_path, monkeypatch, pad_first, batch_size,
+    ):
+        origin = str(tmp_path / "billing" / ".claude" / "worktrees" / "gone")
+        pad = _scratchpad(origin)
+        _no_remotes(monkeypatch)
+        monkeypatch.setattr(scan, "_SAVE_BATCH", batch_size)
+        cache_db.init_ccreport_meta(scan.CACHE_VERSION, scan._script_hash())
+        files = []
+        for mid, cwd in (("pad", pad), ("origin", origin)):
+            path = tmp_path / f"{mid}.jsonl"
+            path.write_text(json.dumps({
+                "type": "assistant", "timestamp": "2026-06-15T12:00:00Z", "sessionId": mid,
+                "cwd": cwd, "message": {"id": mid, "model": "claude-opus-5", "usage": {"input_tokens": 1}},
+            }) + "\n")
+            files.append(path)
+        fresh, unreadable = scan._refresh_changed_files(files if pad_first else files[::-1], {})
+        assert not unreadable
+        assert fresh[str(files[0])][0].project == "billing"
+        conn = cache_db.get_connection()
+        assert conn.execute("SELECT project, cwd FROM ccreport_records WHERE mid = 'pad'").fetchone() == (
+            "billing", pad)
+        assert scan._refresh_changed_files(files, cache_db.load_ccreport_file_meta()) == ({}, set())
 
     def test_a_parsed_log_from_a_scratchpad_lands_in_the_real_project(
         self, tmp_path, monkeypatch,
@@ -320,6 +351,29 @@ class TestOrphanRestamp:
         }
         assert cache_db._get_meta(conn, cache_db._ORPHAN_FP_KEY) is None, (
             "the orphan totals froze the old name")
+
+    def test_interrupted_batches_leave_totals_and_scopes_invalid(self, tmp_path, monkeypatch):
+        cache_db.init_ccreport_meta(1, "h")
+        for mid in ("a", "b"):
+            cwd = str(tmp_path / "app" / ".worktrees" / mid)
+            cache_db.save_ccreport_file(f"/gone/{mid}", 1, 1, [self._rec(mid, cwd, mid)])
+        conn = cache_db.get_connection()
+        keys = (cache_db._ORPHAN_FP_KEY, cache_db._ROLLUP_FP_KEY)
+        conn.executemany("INSERT OR REPLACE INTO meta VALUES (?, 'old')", [(key,) for key in keys])
+        conn.execute("INSERT INTO project_scopes VALUES ('/old', 'old', '[]')")
+        conn.execute("""CREATE TEMP TRIGGER interrupt_batch BEFORE UPDATE ON ccreport_records
+                        WHEN EXISTS (SELECT 1 FROM ccreport_records WHERE project = 'app')
+                        BEGIN SELECT RAISE(ABORT, 'interrupted'); END""")
+        conn.commit()
+        _no_remotes(monkeypatch)
+        monkeypatch.setattr(cache_db, "_INVALIDATE_CHUNK", 1)
+        with pytest.raises(sqlite3.IntegrityError, match="interrupted"):
+            cache_db.restamp_orphan_identities(set(), scan.project_for_cwd)
+        assert list(self._projects().values()).count(("app", None)) == 1
+        assert all(cache_db._get_meta(conn, key) is None for key in keys)
+        assert conn.execute("SELECT COUNT(*) FROM project_scopes").fetchone() == (0,)
+        conn.execute("DROP TRIGGER interrupt_batch")
+        assert cache_db.restamp_orphan_identities(set(), scan.project_for_cwd) == 1
 
     def test_the_repo_a_checkout_still_has_is_stamped_on_too(self, tmp_path, monkeypatch):
         cache_db.init_ccreport_meta(1, "h")

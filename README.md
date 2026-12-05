@@ -238,10 +238,11 @@ what the account spent on its other machines, as last pulled.
 Costs are priced per record from a pricing table in `src/ccreport/pricing.py`,
 deduplicated by the log's own `message.id`/`requestId`, and grouped into
 projects by git remote, then repo-root path, then directory name. A worktree
-under `<repo>/.worktrees/` or `<repo>/.claude/worktrees/` counts as `<repo>`
-even after it is deleted, and a Claude Code scratchpad
-(`/tmp/claude-<uid>/<encoded cwd>/...`) counts as the directory it was made
-for. A rename the rules cannot see needs a manual rule:
+under `<repo>/.worktrees/` or `<repo>/.claude/worktrees/` takes the same
+project name as its checkout, even after the worktree is deleted. A Claude
+Code scratchpad (`/tmp/claude-<uid>/<encoded cwd>/...`) joins its project
+when the filesystem and logged paths identify a single directory.
+Use a manual rule for other renames.
 
 ```bash
 ccreport overrides
