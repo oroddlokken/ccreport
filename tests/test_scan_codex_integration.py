@@ -34,7 +34,7 @@ def test_changed_codex_file_uses_codex_parser_and_preserves_metadata(tmp_path, m
         source="codex", account_uuid="account", thread_id="thread", reasoning_output_tokens=5,
     )
     calls = []
-    monkeypatch.setattr(codex_scan, "parse_rollout_file", lambda p: calls.append(p) or [record])
+    monkeypatch.setattr(codex_scan, "parse_rollout_file", lambda p, **kwargs: calls.append(p) or [record])
     saved = []
     monkeypatch.setattr(scan, "save_ccreport_files", lambda batch, *, turns=None: saved.extend(batch))
     fresh, unreadable = scan._refresh_changed_files([path], {})
@@ -75,8 +75,8 @@ def test_mixed_refresh_preserves_claude_timing_and_turns(tmp_path, monkeypatch):
         req_start=100.0, req_end=102.0,
     )
     turn = scan.Turn("turn", 102.0, "session", "claude-sonnet-5", 2000)
-    monkeypatch.setattr(scan, "parse_jsonl", lambda path: scan.ParsedLog([record], [turn]))
-    monkeypatch.setattr(codex_scan, "parse_rollout_file", lambda path: [])
+    monkeypatch.setattr(scan, "parse_jsonl", lambda path, **kwargs: scan.ParsedLog([record], [turn]))
+    monkeypatch.setattr(codex_scan, "parse_rollout_file", lambda path, **kwargs: [])
     saved = []
     saved_turns = {}
 

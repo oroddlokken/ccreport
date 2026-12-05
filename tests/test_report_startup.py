@@ -388,7 +388,7 @@ def refresh(request, monkeypatch):
 
 def test_incomplete_scan_does_not_advance_index_stamp(monkeypatch, tmp_path, refresh):
     cache_db.record_ccreport_indexed_at(100.0)
-    monkeypatch.setattr(scan, "parse_jsonl", lambda p: (_ for _ in ()).throw(OSError("unreadable")))
+    monkeypatch.setattr(scan, "parse_jsonl", lambda p, **kwargs: (_ for _ in ()).throw(OSError("unreadable")))
     path = tmp_path / "session.jsonl"
     path.write_text("{}", encoding="utf-8")
     monkeypatch.setattr(scan, "discover_jsonl_files", lambda: [path])
@@ -397,7 +397,11 @@ def test_incomplete_scan_does_not_advance_index_stamp(monkeypatch, tmp_path, ref
     assert cache_db.read_ccreport_indexed_at() == 100.0
 
 
-def test_failed_scan_does_not_advance_index_stamp(monkeypatch, refresh):
+def test_failed_scan_does_not_advance_index_stamp(monkeypatch, tmp_path, refresh):
+    path = tmp_path / "session.jsonl"
+    path.touch()
+    monkeypatch.setattr(scan, "discover_jsonl_files", lambda: [path])
+    monkeypatch.setattr(ccr, "discover_jsonl_files", lambda: [path])
     cache_db.record_ccreport_indexed_at(100.0)
 
     def fail(*args, **kwargs):

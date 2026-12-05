@@ -2883,13 +2883,10 @@ def orphan_alltime_stamp(orphan_paths: Iterable[str]) -> str:
     """The DB-side half of the orphan all-time fingerprint.
 
     A digest of the ccreport_files rows of the orphaned files themselves, and
-    nothing wider. Deliberately blind to the live half of the corpus: every
-    writer that can reach an orphaned record either makes it non-orphaned
-    first or bumps SCHEMA_VERSION. save_ccreport_files only ever writes files
-    it just parsed off disk, so a path it touches is live by definition, and
-    invalidate_ccreport scopes both of its UPDATEs to live paths on purpose —
-    a purged file's stored cost is the only copy there is. What is left is the
-    one-time data migrations, which the version covers.
+    nothing wider. save_ccreport_files writes live files, and invalidate_ccreport
+    updates only live paths. restamp_orphan_identities can rename an orphan
+    without changing its file metadata, so it clears the fingerprint before
+    the first update. SCHEMA_VERSION covers one-time data migrations.
 
     A whole-table stamp (or a MAX(id) over the records) would be cheaper still
     and would rebuild ~86k rows every time `ccreport` re-parsed one live
@@ -3505,6 +3502,15 @@ def restamp_orphan_identities(
         name, repo = derived[cwd]
         if name != project or repo is not None:
             updates.append((name, repo, file_id, cwd))
+    if updates:
+        conn.execute("BEGIN IMMEDIATE")
+        try:
+            conn.execute("DELETE FROM meta WHERE key IN (?, ?)", (_ORPHAN_FP_KEY, _ROLLUP_FP_KEY))
+            _clear_project_scopes(conn)
+            conn.execute("COMMIT")
+        except Exception:
+            _rollback_if_open(conn)
+            raise
     moved = 0
     # Batched for invalidate_ccreport's reason: a render waiting on the lock
     # gives up after 0.25 s. Each batch is whole files, so an interrupted run
@@ -3518,15 +3524,6 @@ def restamp_orphan_identities(
                     "WHERE file_id = ? AND cwd = ? AND repo IS NULL",
                     update,
                 ).rowcount
-            conn.execute("COMMIT")
-        except Exception:
-            _rollback_if_open(conn)
-            raise
-    if moved:
-        conn.execute("BEGIN IMMEDIATE")
-        try:
-            conn.execute("DELETE FROM meta WHERE key IN (?, ?)", (_ORPHAN_FP_KEY, _ROLLUP_FP_KEY))
-            _clear_project_scopes(conn)
             conn.execute("COMMIT")
         except Exception:
             _rollback_if_open(conn)

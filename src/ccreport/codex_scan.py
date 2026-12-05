@@ -11,11 +11,15 @@ import os
 import warnings
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import orjson
 
 from ccreport.aggregate import TokenCounts, UsageRecord
 from ccreport.sources import SourceImportWarning
+
+if TYPE_CHECKING:
+    from ccreport.project_identity import CwdResolver
 
 _EVENT_MARKERS = (b'"session_meta"', b'"turn_context"', b'"token_usage_record"', b'"token_count"')
 _USAGE_FIELDS = (
@@ -73,7 +77,7 @@ def _tokens(usage: dict) -> tuple[TokenCounts, int] | None:
     return TokenCounts(input=tin - cached, output=tout, cache_read=cached), reasoning
 
 
-def _project(identity: dict) -> tuple[str, str | None, str | None]:
+def _project(identity: dict, resolve: CwdResolver | None = None) -> tuple[str, str | None, str | None]:
     # Lazy to avoid a cycle: scan dispatches here and owns these shared rules.
     from ccreport import scan
 
@@ -83,12 +87,14 @@ def _project(identity: dict) -> tuple[str, str | None, str | None]:
     if repo:
         return repo.rsplit("/", 1)[-1], cwd, repo
     if cwd:
-        name, repo = scan.project_for_cwd(cwd)
+        name, repo = (resolve or scan.project_for_cwd)(cwd)
         return name, cwd, repo
     return "unknown", cwd, None
 
 
-def _record(payload: dict, timestamp, model: str, identity: dict, owner: dict) -> UsageRecord | None:
+def _record(
+    payload: dict, timestamp, model: str, identity: dict, owner: dict, resolve: CwdResolver | None,
+) -> UsageRecord | None:
     response = _text(payload.get("response_id"))
     usage = payload.get("usage")
     if not response or not isinstance(usage, dict):
@@ -103,7 +109,7 @@ def _record(payload: dict, timestamp, model: str, identity: dict, owner: dict) -
     if when.tzinfo is None:
         when = when.replace(tzinfo=UTC)
     if "project_identity" not in identity:
-        identity["project_identity"] = _project(identity)
+        identity["project_identity"] = _project(identity, resolve)
     project, cwd, repo = identity["project_identity"]
     tokens, reasoning = parsed
     thread_id = _text(payload.get("thread_id")) or owner.get("id")
@@ -117,7 +123,7 @@ def _record(payload: dict, timestamp, model: str, identity: dict, owner: dict) -
     )
 
 
-def parse_rollout_file(path: Path) -> list[UsageRecord]:
+def parse_rollout_file(path: Path, *, resolve: CwdResolver | None = None) -> list[UsageRecord]:
     """Parse per-call usage, binding it to its own thread and turn metadata.
 
     The first session_meta names the file's owner. Forks can then contain their
@@ -190,7 +196,7 @@ def parse_rollout_file(path: Path) -> list[UsageRecord]:
         identity = identities.get(thread or "", owner)
         exact_model = contexts.get(_text(payload.get("turn_id")) or "")
         model = exact_model or fallback or "unknown"
-        rec = _record(payload, timestamp, model, identity, owner)
+        rec = _record(payload, timestamp, model, identity, owner, resolve)
         if rec is None:
             usage = payload.get("usage")
             written = usage.get("cache_write_input_tokens") if isinstance(usage, dict) else None

@@ -1171,14 +1171,15 @@ the cwd its log carries, for Claude Code, Codex and OpenCode alike, once when
 the log is parsed:
 
 1. A cwd under Claude Code's scratchpad, `/tmp/claude-<uid>/<encoded>/...`
-   (also `/private/tmp` and `$TMPDIR`), is replaced by the directory it was
-   made for. The encoding turns every character but an ASCII letter or digit
-   into `-`, so it cannot be reversed; the decoding walks the disk and takes a
-   single existing match, then tries the cwds already cached, and leaves the
-   cwd as it was when either gives two answers or none.
+   (also under `/private/tmp`, `/var/folders/*/*/T` and
+   `/private/var/folders/*/*/T`), can identify the directory it was made for.
+   Claude Code encodes every character except ASCII letters and digits as
+   `-`. ccreport uses the original path only when exactly one directory
+   matches across the filesystem, cached records and logs read in this
+   refresh. Otherwise it keeps the logged scratchpad path.
 2. The git remote at that directory names the project by its basename.
-3. Failing that, a cwd under `<repo>/.worktrees/` or `<repo>/.claude/worktrees/`
-   is named for `<repo>`: its remote if it has one, else its directory name.
+3. A cwd under `<repo>/.worktrees/` or `<repo>/.claude/worktrees/` uses
+   the checkout's remote if it has one, then the checkout's path under rule 4.
    A linked worktree elsewhere (a sibling `~/dev/<repo>-<branch>`) is named
    for its main checkout while git can still say which that is. A deleted
    sibling keeps its own name, since a shared prefix is not evidence.

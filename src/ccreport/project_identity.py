@@ -37,6 +37,7 @@ OVERRIDE_KINDS = ("name", "remote", "cwd_prefix", "cwd_glob")
 
 # (repo, cwd, derived name) -> the name the record is reported under.
 Resolver = Callable[[str | None, str | None, str], str]
+type CwdResolver = Callable[[str], tuple[str, str | None]]
 
 
 @cache
@@ -175,23 +176,27 @@ def scratchpad_origin(
 
     None when *cwd* is no scratchpad, or when the encoded name cannot be read
     back to a single directory — the caller then names the record the way it
-    always did. The directory is looked for on disk first; one that has since
-    been renamed or deleted is matched against *known_cwds*, the cwds earlier
-    records carried, keyed by claude_encode(). It is a callable so the index is
-    only built for a scratchpad the disk could not answer. Two candidates
-    either way is no answer, never a guess.
+    always did. Disk and logged directories are both evidence. Only a single
+    distinct path across both identifies the origin.
     """
-    m = _SCRATCHPAD_RE.match(cwd)
-    if m is None:
+    encoded = scratchpad_key(cwd)
+    if encoded is None:
         return None
-    encoded = m.group(1)
-    on_disk = _decode_on_disk(encoded)
-    if len(on_disk) == 1:
-        return on_disk[0]
-    if on_disk or known_cwds is None:
-        return None
-    candidates = known_cwds().get(encoded, ())
+    candidates = set(_decode_on_disk(encoded))
+    if known_cwds is not None:
+        candidates.update(known_cwds().get(encoded, ()))
     return next(iter(candidates)) if len(candidates) == 1 else None
+
+
+def scratchpad_key(cwd: str) -> str | None:
+    """The encoded origin in a scratchpad path, if present."""
+    match = _SCRATCHPAD_RE.match(cwd)
+    return match.group(1) if match else None
+
+
+def checkout_name(cwd: str) -> str:
+    """Apply the configured repo roots and basename fallback to a checkout."""
+    return repo_from_path(cwd) or Path(cwd).name
 
 
 def name_for_cwd(cwd: str) -> str:
@@ -204,16 +209,10 @@ def name_for_cwd(cwd: str) -> str:
     normal clone.
 
     A scratchpad stands for the directory it was made for, and a worktree under
-    .worktrees/ or .claude/worktrees/ for the checkout it hangs off — named
-    after that checkout itself rather than the segment under a repo root, since
-    a checkout inside a container directory (~/dev/work/<repo>) is named for the
-    container otherwise.
+    .worktrees/ or .claude/worktrees/ follows the same path rule as its checkout.
     """
     real = scratchpad_origin(cwd) or cwd
-    checkout = worktree_checkout(real)
-    if checkout is not None:
-        return Path(checkout).name
-    return repo_from_path(real) or Path(real).name
+    return checkout_name(worktree_checkout(real) or real)
 
 
 def implied_name(kind: str, value: str) -> str | None:
