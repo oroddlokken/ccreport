@@ -11,8 +11,10 @@ import re
 import sqlite3
 import subprocess
 import warnings
+from collections.abc import Iterator
 from datetime import UTC, datetime
 from functools import cache
+from itertools import batched
 from pathlib import Path
 from typing import NamedTuple
 
@@ -25,13 +27,14 @@ from ccreport.cache_db import (
     init_ccreport_meta,
     invalidate_ccreport,
     load_ccreport_file_meta,
+    load_known_cwds,
+    restamp_orphan_identities,
     save_ccreport_files,
 )
 from ccreport.pricing import extract_assistant_fields, usage_pricing_fields
 from ccreport.speed import RequestClock, timed_model
 
 _CONFIG_PATH = project_identity.CONFIG_PATH
-_repo_from_path = project_identity.repo_from_path
 
 _PROJECT_ROOTS = (
     Path.home() / ".claude" / "projects",
@@ -42,6 +45,8 @@ _PROJECT_ROOTS = (
 # or deleted, where a path does not. Resolved lazily at parse time (only while
 # the working dir still exists) and cached per cwd within a run.
 _remote_cache: dict[str, str | None] = {}
+# The main checkout of a linked worktree, per cwd, for the same run.
+_checkout_cache: dict[str, str | None] = {}
 
 
 def _normalize_remote(url: str) -> str:
@@ -82,6 +87,77 @@ def _resolve_remote(cwd: str) -> str | None:
             result = None
     _remote_cache[cwd] = result
     return result
+
+
+def _linked_checkout(cwd: str) -> str | None:
+    """The main checkout of the linked git worktree *cwd* sits in, or None.
+
+    Asked of git rather than read off the path, so it holds wherever the
+    worktree was made — a sibling ~/dev/<repo>-<branch> as much as one under
+    <repo>/.worktrees/. A deleted worktree has no answer, and its name alone
+    is not evidence of whose it was. Only consulted when the cwd has no remote
+    of its own: with one, the remote already names the repo.
+    """
+    if cwd in _checkout_cache:
+        return _checkout_cache[cwd]
+    result: str | None = None
+    if Path(cwd).is_dir():
+        try:
+            out = subprocess.run(
+                ["git", "-C", cwd, "rev-parse", "--path-format=absolute",
+                 "--git-common-dir", "--show-toplevel"],
+                capture_output=True, text=True, timeout=5,
+            )
+            lines = out.stdout.splitlines() if out.returncode == 0 else []
+            if len(lines) == 2:
+                common, top = Path(lines[0]), Path(lines[1])
+                # A submodule's common dir is .git/modules/<name> and a bare
+                # repo's is the repo: neither is a worktree of a checkout.
+                if common.name == ".git" and common.parent != top:
+                    result = str(common.parent)
+        except (OSError, subprocess.SubprocessError):
+            result = None
+    _checkout_cache[cwd] = result
+    return result
+
+
+# Loaded once for the first scratchpad and extended with the current refresh's cwds.
+_known_cwds: dict[str, set[str]] | None = None
+
+
+def _known_cwd_index() -> dict[str, set[str]]:
+    global _known_cwds
+    if _known_cwds is None:
+        index: dict[str, set[str]] = {}
+        for cwd in load_known_cwds():
+            index.setdefault(project_identity.claude_encode(cwd), set()).add(cwd)
+        _known_cwds = index
+    return _known_cwds
+
+
+def project_for_cwd(cwd: str) -> tuple[str, str | None]:
+    """The (project, repo) a record logged from *cwd* is filed under.
+
+    The one derivation every reader of a session log goes through — Claude
+    Code's, Codex's and OpenCode's. A scratchpad cwd is first read back to the
+    directory it was made for. Then the git remote names the project, looked
+    up at the cwd and, failing that, at the checkout a worktree hangs off;
+    without a remote, apply the checkout's usual path rule.
+    """
+    real = project_identity.scratchpad_origin(cwd, _known_cwd_index) or cwd
+    repo = _resolve_remote(real)
+    if repo:
+        # Group by the repo's own name, not the full remote, so a host/org move
+        # (e.g. GitLab -> GitHub) keeps history together. A true repo rename is
+        # a manual `ccreport merge` away.
+        return repo.rsplit("/", 1)[-1], repo
+    checkout = project_identity.worktree_checkout(real) or _linked_checkout(real)
+    if checkout is not None:
+        repo = _resolve_remote(checkout)
+        if repo:
+            return repo.rsplit("/", 1)[-1], repo
+    return project_identity.checkout_name(checkout or real), None
+
 
 # --- File-level cache ---
 # BUMP THIS when the dicts _serialize_records writes change shape:
@@ -141,11 +217,15 @@ def _ensure_cache_valid(live_paths: set[str]) -> None:
     """Ensure ccreport cache is valid; invalidate and reinitialize if stale.
 
     *live_paths* bounds the invalidation to files still on disk — records from
-    purged files can't be re-parsed, so their costs must survive.
+    purged files can't be re-parsed, so their costs must survive. Their names
+    are re-derived from the cwd they kept instead, since a hash change may be a
+    change to how a name is derived; before the meta is written, so a run
+    interrupted there invalidates again from the top.
     """
     sh = _script_hash()
     if not check_ccreport_valid(CACHE_VERSION, sh):
         invalidate_ccreport(live_paths)
+        restamp_orphan_identities(live_paths, project_for_cwd)
         init_ccreport_meta(CACHE_VERSION, sh)
 
 
@@ -226,6 +306,8 @@ def discover_jsonl_files() -> list[Path]:
     """
     from ccreport import opencode_scan
 
+    global _known_cwds
+    _known_cwds = None
     _source_units.clear()
     enabled = sources.enabled_sources()
     files = []
@@ -330,7 +412,7 @@ def parse_jsonl_file(path: Path) -> list[UsageRecord]:
     return parse_jsonl(path).records
 
 
-def parse_jsonl(path: Path) -> ParsedLog:
+def parse_jsonl(path: Path, *, resolve: project_identity.CwdResolver | None = None) -> ParsedLog:
     """Parse a single JSONL file into its usage records and its turn durations.
 
     Each record carries its request's span (speed.RequestClock): the user line
@@ -424,16 +506,10 @@ def parse_jsonl(path: Path) -> ParsedLog:
                 fast=fast,
             ))
 
-    repo = _resolve_remote(cwd_from_records) if cwd_from_records else None
-    if repo:
-        # Group by the repo's own name, not the full remote, so a host/org move
-        # (e.g. GitLab -> GitHub) keeps history together. A true repo rename is
-        # a manual `ccreport merge` away.
-        project = repo.rsplit("/", 1)[-1]
-    elif cwd_from_records:
-        project = _repo_from_path(cwd_from_records) or Path(cwd_from_records).name
+    if cwd_from_records:
+        project, repo = (resolve or project_for_cwd)(cwd_from_records)
     else:
-        project = _derive_project(path)
+        project, repo = _derive_project(path), None
     for r in records:
         r.project = project
         r.cwd = cwd_from_records
@@ -446,22 +522,28 @@ def parse_jsonl(path: Path) -> ParsedLog:
     return ParsedLog(records, turns)
 
 
-def _refresh_changed_files(
-    files: list[Path], file_meta: dict[str, tuple[int, int]],
-) -> tuple[dict[str, list[UsageRecord]], set[str]]:
-    """Re-parse and cache every file whose (mtime_ns, size) left the cache.
+class _ChangedFile(NamedTuple):
+    path: str
+    mtime_ns: int
+    size: int
+    records: list[UsageRecord]
+    turns: list[Turn]
 
-    Returns what each re-parsed file now holds, plus the paths that could not
-    be read at all — a caller must drop those rather than fall back to their
-    cached records, which is what makes an unreadable file under-report for one
-    run instead of reporting a mix of two parses.
 
-    Saves in batches so no single transaction spans a long stretch of parsing.
-    """
-    fresh: dict[str, list[UsageRecord]] = {}
-    unreadable: set[str] = set()
-    pending: list[tuple[str, int, int, list[dict]]] = []
-    pending_turns: dict[str, list[Turn]] = {}
+def _parse_changed_files(
+    files: list[Path], file_meta: dict[str, tuple[int, int]], unreadable: set[str],
+) -> Iterator[_ChangedFile]:
+    """Yield ordinary files as they are parsed, then resolve the scratchpads."""
+    seen_cwds: set[str] = set()
+    deferred: list[_ChangedFile] = []
+    scratchpads: dict[str, list[UsageRecord]] = {}
+
+    def resolve(cwd: str) -> tuple[str, str | None]:
+        # The log that names this origin may come later in the same refresh.
+        if project_identity.scratchpad_key(cwd) is not None:
+            return "", None
+        return project_for_cwd(cwd)
+
     for path in files:
         key = str(path)
         unit = _source_units.get(path)
@@ -481,24 +563,63 @@ def _refresh_changed_files(
             if unit is not None:
                 records, turns = unit.records, []
             elif codex_scan.is_codex_file(path):
-                records, turns = codex_scan.parse_rollout_file(path), []
+                records, turns = codex_scan.parse_rollout_file(path, resolve=resolve), []
             else:
-                records, turns = parse_jsonl(path)
+                records, turns = parse_jsonl(path, resolve=resolve)
         except (OSError, UnicodeDecodeError):
             # Skipping the save leaves the file's previous cache entry whole;
             # this run under-reports it, the next readable parse restores it.
             # Saving a partial parse would not.
             unreadable.add(key)
             continue
-        fresh[key] = records
-        pending.append((key, mtime_ns, size, _serialize_records(records)))
-        if turns:
-            pending_turns[key] = turns
-        if len(pending) >= _SAVE_BATCH:
-            save_ccreport_files(pending, turns=pending_turns)
-            pending = []
-            pending_turns = {}
-    save_ccreport_files(pending, turns=pending_turns)
+        parsed = _ChangedFile(key, mtime_ns, size, records, turns)
+        needs_origin = False
+        for record in records:
+            # OpenCode snapshots were parsed during discovery. Their names
+            # all come from the cwd. A logged Codex remote already has a name.
+            if record.cwd is None:
+                continue
+            seen_cwds.add(record.cwd)
+            if (not record.project or unit is not None) and project_identity.scratchpad_key(record.cwd):
+                scratchpads.setdefault(record.cwd, []).append(record)
+                needs_origin = True
+        if needs_origin:
+            deferred.append(parsed)
+        else:
+            yield parsed
+
+    if scratchpads:
+        index = _known_cwd_index()
+        for cwd in seen_cwds:
+            index.setdefault(project_identity.claude_encode(cwd), set()).add(cwd)
+        for cwd, records in scratchpads.items():
+            project, repo = project_for_cwd(cwd)
+            for record in records:
+                record.project, record.repo = project, repo
+
+    yield from deferred
+
+
+def _refresh_changed_files(
+    files: list[Path], file_meta: dict[str, tuple[int, int]],
+) -> tuple[dict[str, list[UsageRecord]], set[str]]:
+    """Re-parse and cache every file whose (mtime_ns, size) left the cache.
+
+    Returns what each re-parsed file now holds, plus the paths that could not
+    be read at all — a caller must drop those rather than fall back to their
+    cached records, which is what makes an unreadable file under-report for one
+    run instead of reporting a mix of two parses.
+
+    Saves in batches so no single transaction spans a long stretch of parsing.
+    """
+    fresh: dict[str, list[UsageRecord]] = {}
+    unreadable: set[str] = set()
+    for batch in batched(_parse_changed_files(files, file_meta, unreadable), _SAVE_BATCH, strict=False):
+        save_ccreport_files(
+            [(f.path, f.mtime_ns, f.size, _serialize_records(f.records)) for f in batch],
+            turns={f.path: f.turns for f in batch if f.turns},
+        )
+        fresh.update((f.path, f.records) for f in batch)
     return fresh, unreadable
 
 

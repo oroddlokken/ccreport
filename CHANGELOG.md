@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+### Added
+
+- `ccreport merge --kind cwd_glob PATTERN TARGET` groups working directories by a shell-style pattern. For example, `ccreport merge --kind cwd_glob '/tmp/build-*' builds` groups temporary build directories under `builds`.
+
+### Changed
+
+- On the first run after upgrading, ccreport groups worktrees with their checkout and Claude Code scratchpads with their project when it can identify the original directory. It also updates records from purged logs that kept a working directory and have no stored remote. The server keeps the old project names until you run `ccreport server push --full` on each machine.
+
 ## 0.2.2 (2026-11-11)
 
 ### Added
