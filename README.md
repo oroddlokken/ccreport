@@ -441,15 +441,6 @@ rate-limit samples and the push watermarks are not rebuildable from the session
 logs, and a cleanup sweep over `~/.cache` would take them. `XDG_DATA_HOME`
 overrides the first two paths, `XDG_CONFIG_HOME` the third.
 
-The DB used to sit in `~/.cache/ccreport`, and all three under `macsetup/claude`
-names before that. Any command migrates them for itself on the first run that
-finds no DB where it now belongs:
-
-```bash
-ccreport migrate --dry-run
-ccreport migrate
-```
-
 ## Development
 
 `just --list` prints every recipe. `just test` runs the suite, `just lint-all`

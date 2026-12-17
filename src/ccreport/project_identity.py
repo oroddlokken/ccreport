@@ -28,10 +28,6 @@ from pathlib import Path
 _CONFIG_HOME = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
 CONFIG_PATH = _CONFIG_HOME / "ccreport" / "ccreport.toml"
 
-# Where it sat while this tooling was a directory in the macsetup repo.
-# cache_db.relocate_legacy_paths moves it, alongside the cache and snapshots.
-LEGACY_CONFIG_PATH = _CONFIG_HOME / "macsetup" / "claude" / "ccreport.toml"
-
 _BASELINE_REPO_ROOT = Path.home() / "git"
 
 # (repo, cwd, derived name) -> the name the record is reported under.

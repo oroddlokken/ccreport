@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+### Changed
+
+- **The first run after updating re-parses the session logs once.** `scan.py` changed (the push now refreshes through `scan.refresh_cache`), and any change there clears the parsed cache for logs still on disk. Records from logs Claude Code already deleted keep their costs.
+
+### Removed
+
+- **`ccreport migrate` and the automatic move off the old paths are gone.** The cache, snapshots and config left their macsetup-era and `~/.cache/ccreport` paths in August. A machine that still holds data there now needs a manual `mv` to `~/.local/share/ccreport/` and `~/.config/ccreport/`.
+
 ## 0.2.2 (2026-11-11)
 
 ### Added

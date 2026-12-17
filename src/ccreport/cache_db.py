@@ -18,7 +18,6 @@ import sqlite3
 import sys
 import time
 from collections.abc import Callable, Iterable, Mapping, Sequence
-from contextlib import suppress
 from datetime import UTC, date, datetime
 from itertools import groupby
 from operator import itemgetter
@@ -64,18 +63,6 @@ _SNAPSHOT_XZ_PRESET = 1
 # queries, and today's own copy sits above it — decompressing 163 MB to count
 # rows would land on every migrate and every day's snapshot run.
 _SNAPSHOT_PLAIN = 2
-
-# Where the cache and its snapshots lived while this tooling was a directory in
-# the macsetup repo. relocate_legacy_paths() below moves them the first time a
-# process opens a DB that isn't there yet; `ccreport migrate` calls the same
-# function to do it on demand and report what it found.
-_LEGACY_CACHE_DIR = Path.home() / ".cache" / "macsetup" / "claude"
-_LEGACY_SNAPSHOT_DIR = Path.home() / ".local" / "share" / "macsetup" / "claude" / "snapshots"
-
-# The generation between: named ccreport already, still under ~/.cache. It is
-# offered ahead of the macsetup directory, so a machine that held both keeps
-# the newer of the two databases.
-_LEGACY_XDG_CACHE_DIR = Path.home() / ".cache" / "ccreport"
 
 _conn: sqlite3.Connection | None = None
 
@@ -678,98 +665,11 @@ def _db_timeout() -> float:
     return val if 0 < val <= _MAX_DB_TIMEOUT_S else _DEFAULT_DB_TIMEOUT_S
 
 
-def _move(src: Path, dst: Path) -> None:
-    """Move *src* onto *dst*, which must not exist.
-
-    A rename, so a 163 MB cache costs what the config file costs and no reader
-    ever sees a half-written copy: within one filesystem the operation is
-    atomic, and across one it raises EXDEV rather than leaving both. The copy
-    fallback is for that second case, which under $HOME should not arise.
-    """
-    dst.parent.mkdir(parents=True, exist_ok=True)
-    try:
-        src.rename(dst)
-    except OSError:
-        import shutil
-
-        shutil.move(str(src), str(dst))
-
-
-def _relocate_db(src_dir: Path, dst: Path) -> str | None:
-    """Move cache.db out of *src_dir* to *dst*, sidecars included.
-
-    File by file, where the snapshots and the config below are moved whole:
-    the destination directory already holds server.db and the snapshots, so
-    renaming a directory onto it would find it occupied and skip for good.
-
-    The -wal and -shm travel in the same pass, because a DB moved without its
-    WAL loses every transaction still sitting in it, and they go *first* — a
-    run that dies between the two leaves DB_PATH absent, which is what makes
-    the next process try again and reunite them.
-
-    Returns the line to report, or None when there was nothing to move.
-    """
-    src = src_dir / dst.name
-    if not src.exists() or dst.exists():
-        return None
-    try:
-        for suffix in ("-wal", "-shm", ""):
-            side = src.with_name(src.name + suffix)
-            if side.exists():
-                _move(side, dst.with_name(dst.name + suffix))
-    except OSError as e:
-        return f"could not move {src} -> {dst}: {e}"
-    # Only when the move emptied it: a directory holding anything else is
-    # somebody else's, and this function has no view on what.
-    with suppress(OSError):
-        src_dir.rmdir()
-    return f"{src} -> {dst}"
-
-
-def relocate_legacy_paths() -> list[str]:
-    """Move the cache, its snapshots and the config off the paths they had.
-
-    Two generations of them: the macsetup repo this tooling was a directory in,
-    and ~/.cache, which the database outgrew once it was clear that nothing
-    re-parses an archived day or a rate-limit sample.
-
-    A destination that already exists wins and the legacy path is left where it
-    is — it is then stale leftovers rather than the live data, and guessing
-    which of two databases is the real one is not this function's job. Returns
-    one line per move performed, empty when there was nothing to do, so a caller
-    can tell "migrated" from "already migrated" without repeating the checks.
-    """
-    from ccreport.project_identity import CONFIG_PATH, LEGACY_CONFIG_PATH
-
-    moved: list[str] = []
-    for src_dir in (_LEGACY_XDG_CACHE_DIR, _LEGACY_CACHE_DIR):
-        line = _relocate_db(src_dir, DB_PATH)
-        if line:
-            moved.append(line)
-    for src, dst in (
-        (_LEGACY_SNAPSHOT_DIR, _DEFAULT_SNAPSHOT_DIR),
-        (LEGACY_CONFIG_PATH, CONFIG_PATH),
-    ):
-        if not src.exists() or dst.exists():
-            continue
-        try:
-            _move(src, dst)
-        except OSError as e:
-            moved.append(f"could not move {src} -> {dst}: {e}")
-        else:
-            moved.append(f"{src} -> {dst}")
-    return moved
-
-
 def get_connection() -> sqlite3.Connection:
     """Return a module-level singleton connection, creating the DB if needed."""
     global _conn
     if _conn is not None:
         return _conn
-    # Costs two stats, and only on the open that finds no DB: every later run
-    # takes the branch below and never looks at the legacy paths at all.
-    if not DB_PATH.exists() and (_LEGACY_XDG_CACHE_DIR.exists() or _LEGACY_CACHE_DIR.exists()):
-        relocate_legacy_paths()
     DB_PATH.parent.mkdir(parents=True, exist_ok=True)
     db_existed = DB_PATH.exists() and DB_PATH.stat().st_size > 0
     conn = sqlite3.connect(str(DB_PATH), timeout=_db_timeout())

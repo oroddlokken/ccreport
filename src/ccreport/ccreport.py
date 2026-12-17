@@ -2083,41 +2083,6 @@ def _warn_unreachable_history(kind: str, value: str, target: str) -> None:
     )
 
 
-def cmd_migrate(args) -> None:
-    """Move the cache, snapshots and config off the paths they used to have.
-
-    Every command does this for itself the first time it opens a DB that isn't
-    there yet, so this exists to make the move explicit and to say what it did.
-    Running it twice is not an error: the second run finds the destinations in
-    place and reports that, which is also what a machine that never held the old
-    layout sees.
-    """
-    if args.dry_run:
-        pending = [
-            (src, dst)
-            for src, dst in (
-                (cache_db._LEGACY_XDG_CACHE_DIR / "cache.db", cache_db.DB_PATH),  # noqa: SLF001
-                (cache_db._LEGACY_CACHE_DIR / "cache.db", cache_db.DB_PATH),  # noqa: SLF001
-                (cache_db._LEGACY_SNAPSHOT_DIR, cache_db._DEFAULT_SNAPSHOT_DIR),  # noqa: SLF001
-                (project_identity.LEGACY_CONFIG_PATH, project_identity.CONFIG_PATH),
-            )
-            if src.exists() and not dst.exists()
-        ]
-        if not pending:
-            print("Nothing to migrate.")
-            return
-        for src, dst in pending:
-            print(f"would move {src} -> {dst}")
-        return
-
-    moved = cache_db.relocate_legacy_paths()
-    if not moved:
-        print("Nothing to migrate.")
-        return
-    for line in moved:
-        print(f"moved {line}")
-
-
 # The wrappers an install ships beside the package, in the order a person wires
 # them up. pyproject's force-include list is the other half of this pair and
 # tests/test_ccreport.py fails when the two drift.
@@ -3209,7 +3174,6 @@ def main() -> None:
                "  ccreport limits -w session\n"
                "  ccreport speed --by month # latency and tok/s per model\n"
                "  ccreport archive --dry-run  # what the purged half folds to\n"
-               "  ccreport migrate --dry-run\n"
                "  ccreport --server https://ccreport.example.net monthly\n"
                "  ccreport push            # send this machine's records\n"
                "  ccreport server connect https://ccreport.example.net --token ...\n"
@@ -3280,12 +3244,6 @@ def main() -> None:
                     help="Drop every declared plan change; captures are untouched")
     pt.add_argument("--yes", "-y", action="store_true",
                     help="Skip the confirmation prompt")
-
-    # One-time relocation off the paths this tooling used inside macsetup.
-    pmg = sub.add_parser(
-        "migrate", help="Move the cache, snapshots and config to their ccreport paths")
-    pmg.add_argument("--dry-run", "-n", action="store_true",
-                     help="List what would move without moving it")
 
     # Where the wrappers landed, for the settings.json that has to name one.
     sub.add_parser("scripts", help="Print the path of each shell wrapper this install ships")
@@ -3406,13 +3364,6 @@ def main() -> None:
 
     parser.add_argument("--debug", action="store_true", help="Print startup phase timings to stderr")
     args = parser.parse_args()
-
-    # First, and before any of the branches below can open the DB: get_connection
-    # would otherwise do the same move itself, leaving this command nothing to
-    # report on the run the user actually asked for it.
-    if args.command == "migrate":
-        cmd_migrate(args)
-        return
 
     if args.command in ("overrides", "merge", "unmerge"):
         cmd_overrides(args)

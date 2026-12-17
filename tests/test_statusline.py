@@ -2573,3 +2573,94 @@ class TestCustomLineMessages:
         red = sl._force_red(out[0])
         assert "\033[0;32m" not in red
         assert self._plain(red) == f"one{self._plain(self.DOT)}hi"
+
+
+class TestSessionName:
+    """The name other sessions address this one by (ListAgents' first line)."""
+
+    @pytest.fixture
+    def sessions(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+        monkeypatch.setattr(sl, "CLAUDE_SESSIONS_DIR", tmp_path)
+        (tmp_path / "111.json").write_text(json.dumps(
+            {"pid": 111, "sessionId": "other-id", "name": "Someone else", "nameSource": "auto"},
+        ))
+        (tmp_path / "222.json").write_text(json.dumps(
+            {"pid": 222, "sessionId": "my-id", "name": "Easy issues to work on", "nameSource": "auto"},
+        ))
+        return tmp_path
+
+    def test_matches_the_session_file_by_session_id(self, sessions: Path) -> None:
+        assert sl._session_name({}, "my-id") == "Easy issues to work on"
+
+    def test_no_matching_file_is_empty(self, sessions: Path) -> None:
+        assert sl._session_name({}, "nobody") == ""
+
+    def test_no_session_id_is_empty(self, sessions: Path) -> None:
+        assert sl._session_name({}, "") == ""
+
+    def test_malformed_files_are_skipped(self, sessions: Path) -> None:
+        (sessions / "000.json").write_text("{not json")
+        (sessions / "001.json").write_text("[1, 2]")
+        assert sl._session_name({}, "my-id") == "Easy issues to work on"
+
+    def test_missing_directory_is_empty(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        monkeypatch.setattr(sl, "CLAUDE_SESSIONS_DIR", tmp_path / "absent")
+        assert sl._session_name({}, "my-id") == ""
+
+    def test_stdin_session_name_wins(self, sessions: Path) -> None:
+        assert sl._session_name({"session_name": "express-route"}, "my-id") == "express-route"
+
+    def test_blank_stdin_name_falls_back_to_the_file(self, sessions: Path) -> None:
+        assert sl._session_name({"session_name": "  "}, "my-id") == "Easy issues to work on"
+
+    def test_render_shows_the_name(self, sessions: Path) -> None:
+        out = sl._render_session_name({}, "my-id")
+        assert "Easy issues to work on" in out
+
+    def test_render_is_empty_when_toggled_off(
+        self, sessions: Path, monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        monkeypatch.setenv("CLAUDE_STATUSLINE_SESSION_NAME", "0")
+        assert sl._render_session_name({}, "my-id") == ""
+
+    def test_render_is_empty_without_a_name(self, sessions: Path) -> None:
+        assert sl._render_session_name({}, "nobody") == ""
+
+
+class TestSessionNameIsTheBottomLine:
+    """The session name prints alone, under the cost stats and everything else."""
+
+    def _lines(self, monkeypatch, capsys, cols, name, account=""):
+        monkeypatch.setenv("COLUMNS", str(cols))
+        sl._layout_and_print(
+            ["12:00", "ccreport"], "Opus ctx:42%", "S:23%", "W:41%", "24H:$1.20",
+            {"_native_rl": True}, account, "", "", "", 1_000_000.0, time.monotonic(),
+            session_name=name,
+        )
+        return capsys.readouterr().out.rstrip("\n").split("\n")
+
+    @pytest.mark.parametrize("cols", [100, 200])
+    def test_it_is_the_last_line_alone(self, monkeypatch, capsys, cols):
+        lines = self._lines(monkeypatch, capsys, cols, "Easy issues", account="me@x")
+        assert lines[-1] == "Easy issues"
+        assert "me@x" in lines[-2]
+
+    @pytest.mark.parametrize("cols", [100, 200])
+    def test_it_comes_after_the_cost_line(self, monkeypatch, capsys, cols):
+        lines = self._lines(monkeypatch, capsys, cols, "Easy issues")
+        assert "24H:$1.20" in lines[-2]
+
+    @pytest.mark.parametrize("cols", [100, 200])
+    def test_no_name_adds_no_line(self, monkeypatch, capsys, cols):
+        named = self._lines(monkeypatch, capsys, cols, "Easy issues")
+        unnamed = self._lines(monkeypatch, capsys, cols, "")
+        assert len(named) == len(unnamed) + 1
+        assert "Easy issues" not in "\n".join(unnamed)
+
+    def test_custom_messages_keep_their_line(self, monkeypatch, capsys):
+        monkeypatch.setenv("CLAUDE_STATUSLINE_LINE1_MSG", "hello")
+        lines = self._lines(monkeypatch, capsys, 200, "Easy issues")
+        assert "hello" in lines[0]
+        assert lines[-1] == "Easy issues"
