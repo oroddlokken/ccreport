@@ -10,6 +10,7 @@ Layout adapts to terminal width. Claude Code sets $COLUMNS itself (v2.1.153+);
 /dev/tty is only a fallback for direct invocation. See LAYOUT_WIDE_COLS:
   >= 150 columns: 2 lines (top+session | usage+costs)
   <  150 columns: 4 lines (top | session | usage | costs)
+A session name, when shown, is the last line in both layouts.
 
 Toggle sections via environment variables (1=enabled, 0=disabled):
   CLAUDE_STATUSLINE_MODEL_BANNER            — colored banner showing the active model (default 0)
@@ -19,6 +20,8 @@ Toggle sections via environment variables (1=enabled, 0=disabled):
     CLAUDE_STATUSLINE_TIMESTAMP_EPOCH       — render that HH:MM from this epoch
                                               instead of the wall clock
   CLAUDE_STATUSLINE_SESSION_ID              — short session UUID
+  CLAUDE_STATUSLINE_SESSION_NAME            — session name, the one other Claude
+                                              sessions address this one by
   CLAUDE_STATUSLINE_HOSTNAME                — green hostname (default 0)
   CLAUDE_STATUSLINE_DIR                     — blue project directory
   CLAUDE_STATUSLINE_SANDBOX                 — sbx/!sbx badge from merged Claude settings
@@ -1319,6 +1322,45 @@ def _render_session_id(session_id: str) -> str:
     return f"{SUBDUED}{session_id.rsplit('-', 1)[-1]}{RST}"
 
 
+# Every running Claude Code session writes <pid>.json here; its `name` is the
+# address ListAgents shows other sessions, and what /rename changes.
+CLAUDE_SESSIONS_DIR = Path.home() / ".claude" / "sessions"
+
+
+def _session_name(data: dict, session_id: str) -> str:
+    """The name other sessions message this one by, or "" when unknown.
+
+    stdin's session_name wins where Claude Code sends it. Otherwise the session
+    file whose sessionId matches: the file is keyed by Claude's pid, and the
+    wrapper scripts in between mean os.getppid() is not that pid.
+    """
+    sent = data.get("session_name")
+    if isinstance(sent, str) and sent.strip():
+        return sent.strip()
+    if not session_id:
+        return ""
+    try:
+        files = list(CLAUDE_SESSIONS_DIR.glob("*.json"))
+    except OSError:
+        return ""
+    for path in files:
+        try:
+            rec = json.loads(path.read_bytes())
+        except (OSError, ValueError):
+            continue
+        if isinstance(rec, dict) and rec.get("sessionId") == session_id:
+            name = rec.get("name")
+            return name.strip() if isinstance(name, str) else ""
+    return ""
+
+
+def _render_session_name(data: dict, session_id: str) -> str:
+    if not _on("SESSION_NAME"):
+        return ""
+    name = _session_name(data, session_id)
+    return f"{SUBDUED}{name}{RST}" if name else ""
+
+
 def _render_hostname() -> str:
     if not _on("HOSTNAME", default=False):
         return ""
@@ -2441,8 +2483,12 @@ def _layout_and_print(
     now_epoch: float,
     _t_start: float,
     force_red: bool = False,
+    session_name: str = "",
 ) -> None:
-    """Assemble rendered sections into adaptive layout and print."""
+    """Assemble rendered sections into adaptive layout and print.
+
+    `session_name`, when given, is printed alone on the last line.
+    """
     # Show failure/stale indicator when usage is empty or outdated
     usage_stale_1h = False
     if usage_data:
@@ -2527,6 +2573,10 @@ def _layout_and_print(
     # Before the red pass, so CLAUDE_STATUSLINE_RED still recolors the whole
     # line the way its name says.
     _append_custom_msgs(lines, DOT)
+    # After the custom messages, so LINE<n>_MSG keeps landing on the line it
+    # numbers; the name is always the bottom line, alone.
+    if session_name:
+        lines.append(session_name)
     if force_red:
         lines = [_force_red(line) for line in lines]
     print("\n".join(lines))
@@ -2982,6 +3032,7 @@ def main() -> None:
         top, session, usage_session_rl, usage_rl, usage_cost,
         usage_data, fetched.account, battery_str, fetched.sessions, fetched.update,
         now_epoch, _t_start,
+        session_name=_render_session_name(data, inp.session_id),
         force_red=_on("RED", default=False)
         or (_on("HAIKU_RED") and "haiku" in inp.model.lower()),
     )

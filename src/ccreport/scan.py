@@ -502,14 +502,19 @@ def _refresh_changed_files(
     return fresh, unreadable
 
 
-def refresh_cache() -> None:
+def refresh_cache() -> bool:
     """Parse into the cache every session log that has changed since the last run.
 
     What a report does on its way to the numbers, for a caller that needs the
     cache current and nothing else: the push, whose records come out of these
     tables and which would otherwise offer the server a corpus that stops at
     the last time someone ran the CLI.
+
+    Returns whether every file could be read. Only a complete pass may stamp
+    the index time, and that stamp is the caller's to write: kept out of this
+    file, where every edit re-parses the corpus.
     """
     files = discover_jsonl_files()
     _ensure_cache_valid({str(p) for p in files})
-    _refresh_changed_files(files, load_ccreport_file_meta())
+    _, unreadable = _refresh_changed_files(files, load_ccreport_file_meta())
+    return not unreadable

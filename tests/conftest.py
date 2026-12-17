@@ -67,11 +67,6 @@ def isolate_cache_db(tmp_path, monkeypatch, isolate_environment):
     which holds orphaned records no re-parse can rebuild. Tests that need a
     DB of their own still redirect DB_PATH themselves; being autouse, this
     fixture is set up first, so theirs wins.
-
-    The legacy paths are redirected for a sharper reason: get_connection moves
-    them into place whenever DB_PATH is missing, and DB_PATH is missing in
-    every test. Left alone, the first test to open a connection would relocate
-    the developer's actual cache out from under the running status line.
     """
     from ccreport import cache_db, project_identity
 
@@ -80,13 +75,8 @@ def isolate_cache_db(tmp_path, monkeypatch, isolate_environment):
     monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "xdg-data"))
     monkeypatch.setattr(cache_db, "DB_PATH", tmp_path / "isolated-cache.db")
     monkeypatch.setattr(cache_db, "_DATA_DIR", tmp_path / "data")
-    monkeypatch.setattr(cache_db, "_LEGACY_CACHE_DIR", tmp_path / "legacy-cache")
-    monkeypatch.setattr(cache_db, "_LEGACY_XDG_CACHE_DIR", tmp_path / "legacy-xdg-cache")
     monkeypatch.setattr(cache_db, "_DEFAULT_SNAPSHOT_DIR", tmp_path / "snapshots")
-    monkeypatch.setattr(cache_db, "_LEGACY_SNAPSHOT_DIR", tmp_path / "legacy-snapshots")
     monkeypatch.setattr(project_identity, "CONFIG_PATH", tmp_path / "ccreport.toml")
-    monkeypatch.setattr(
-        project_identity, "LEGACY_CONFIG_PATH", tmp_path / "legacy-ccreport.toml")
     monkeypatch.setattr(cache_db, "_conn", None)
     yield
     cache_db.close_connection()

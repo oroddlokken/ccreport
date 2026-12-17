@@ -1342,15 +1342,11 @@ def refresh_cache() -> None:
     push: what is already cached still goes out.
     """
     from ccreport import cache_db, scan
-    from ccreport.scan import _ensure_cache_valid, _refresh_changed_files
 
     try:
-        # Keep completion metadata outside scan.py: its source is part of the
-        # parse fingerprint, so changing it would re-parse every existing log.
-        files = scan.discover_jsonl_files()
-        _ensure_cache_valid({str(p) for p in files})
-        _, unreadable = _refresh_changed_files(files, cache_db.load_ccreport_file_meta())
-        if not unreadable:
+        # The stamp is written here rather than in scan.py: its source is part
+        # of the parse fingerprint, so every edit there re-parses every log.
+        if scan.refresh_cache():
             cache_db.record_ccreport_indexed_at(time.time())
     except sqlite3.Error:
         pass
