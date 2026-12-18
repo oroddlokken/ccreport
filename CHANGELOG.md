@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Added
+
+- **The status line shows the session name on its own last line.** It is the name other Claude sessions address this one by. `CLAUDE_STATUSLINE_SESSION_NAME=0` hides it.
+
 ### Changed
 
 - **The first run after updating re-parses the session logs once.** `scan.py` changed (the push now refreshes through `scan.refresh_cache`), and any change there clears the parsed cache for logs still on disk. Records from logs Claude Code already deleted keep their costs.
