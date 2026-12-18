@@ -613,11 +613,17 @@ def account_overview(conn: sqlite3.Connection) -> list[dict]:
     for e in entries:
         declared[e.account] = declared.get(e.account, 0) + 1
     now = time.time()
+    # A plan that stopped is an entry naming no tier field, which resolves to
+    # the same None as an account nobody declared. Read off the entry rather
+    # than the resolved tier, and only once it has taken effect.
+    newest = {e.account: e for e in sorted(entries, key=lambda e: e.ts) if e.ts <= now}
+    ended = {account for account, e in newest.items() if not any(e.tiers().values())}
     return [
         {
             "account_uuid": row[0], "records": row[1], "cost": row[2],
             "label": row[3], "alias": row[4],
             "tier": tiers.at(row[0], now), "declared": declared.get(row[0], 0),
+            "ended": row[0] in ended,
         }
         for row in rows
     ]

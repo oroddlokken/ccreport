@@ -10,6 +10,10 @@
 
 - **`ccreport migrate` and the automatic move off the old paths are gone.** The cache, snapshots and config left their macsetup-era and `~/.cache/ccreport` paths in August. A machine that still holds data there now needs a manual `mv` to `~/.local/share/ccreport/` and `~/.config/ccreport/`.
 
+### Fixed
+
+- **The server's Accounts page shows "Ended" for a plan that has stopped.** It showed "Declare", the same as an account no plan was ever entered for.
+
 ## 0.2.2 (2026-11-11)
 
 ### Added
