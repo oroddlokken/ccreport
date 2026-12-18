@@ -22,7 +22,7 @@ they arrived with. Save an empty field to go back to it.</p>
       <td class="num" data-int="{{ a.records }}">{{ "{:,}".format(a.records) }}</td>
       <td class="num" data-usd="{{ a.cost }}">{{ "${:,.2f}".format(a.cost) }}</td>
       <td>
-        <a href="/settings/accounts/{{ a.account_uuid | urlencode }}/tiers">{{ a.tier or "Declare" }}</a>
+        <a href="/settings/accounts/{{ a.account_uuid | urlencode }}/tiers">{{ a.tier or ("Ended" if a.ended else "Declare") }}</a>
         {% if a.declared %}<span class="dim">({{ a.declared }})</span>{% endif %}
       </td>
       <td>

@@ -480,6 +480,26 @@ class TestTiersPage:
         self._push(client)
         assert "/settings/accounts/acct-1/tiers" in client.get("/settings/accounts").text
 
+    @pytest.mark.parametrize(("timeline", "label"), [
+        ("", "Declare"),
+        (
+            (
+                '[[tier]]\nat = 2026-01-01\naccount = "acct-1"\nseat_tier = "team_tier_1"\n'
+                '[[tier]]\nat = 2026-02-01\naccount = "acct-1"\n'
+            ),
+            "Ended",
+        ),
+        # Declared, but nothing has taken effect yet.
+        ('[[tier]]\nat = 2999-01-01\naccount = "acct-1"\n', "Declare"),
+    ])
+    def test_the_accounts_page_tells_an_ended_plan_from_an_undeclared_one(
+        self, client, timeline, label,
+    ):
+        self._push(client)
+        client.post("/settings/accounts/acct-1/tiers", data={"timeline": timeline})
+        body = client.get("/settings/accounts").text
+        assert f'/settings/accounts/acct-1/tiers">{label}</a>' in body
+
     def test_saving_stores_the_entries_under_this_account(self, client):
         self._push(client)
         resp = client.post(
