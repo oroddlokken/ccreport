@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## 0.3.0 (2026-12-18)
+
 ### Added
 
 - **The status line shows the session name on its own last line.** It is the name other Claude sessions address this one by. `CLAUDE_STATUSLINE_SESSION_NAME=0` hides it.
