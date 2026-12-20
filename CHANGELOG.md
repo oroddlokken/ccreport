@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## 0.4.0 (2026-12-20)
+
 ### Added
 
 - **`ccreport wrapped` prints your year in slop.** It recaps the last 12 months: tokens, top models and projects, busiest day, streaks, peak hour, value against the plan price, weekly limits and a persona. `--year`, `--from` and `--to` pick another range, `--hide-projects` numbers the projects for a screenshot, and `-A` adds the account's other machines.
