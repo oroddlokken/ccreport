@@ -19,7 +19,8 @@ from pathlib import Path
 from typing import Any, NamedTuple
 
 from rich import box
-from rich.console import Console
+from rich.console import Console, Group, RenderableType
+from rich.panel import Panel
 from rich.table import Table
 from rich.text import Text
 
@@ -35,6 +36,7 @@ from ccreport import (
     speed,
     startup,
     tier_timeline,
+    wrapped,
 )
 from ccreport.accounts import AccountTimeline
 from ccreport.aggregate import (
@@ -3152,6 +3154,174 @@ def cmd_limits(args) -> None:
     report_limits(shown, accounts, _load_instance_spend(shown, now))
 
 
+WRAPPED_WIDTH = 64
+_BAR_WIDTH = 16
+
+
+def _wrapped_cost(c: float) -> str:
+    """fmt_cost, with the thousands a year runs to made readable."""
+    return f"${c:,.0f}" if c >= 1000 else fmt_cost(c)
+
+
+def _wrapped_tokens(n: int) -> str:
+    """fmt_tokens, which stops at M, with the billions cache reads reach."""
+    return f"{n / 1e9:.1f}B" if n >= 1e9 else fmt_tokens(n)
+
+
+def _day(d: date, *, year: bool = True) -> str:
+    """A date as people write one, without strftime's platform-bound %-d."""
+    return f"{d.day} {d:%b %Y}" if year else f"{d.day} {d:%b}"
+
+
+def _wrapped_span(span: wrapped.Span) -> str:
+    days = f"{span.days} day" + ("" if span.days == 1 else "s")
+    if span.days == 1:
+        return f"{days} ({_day(span.start)})"
+    same_year = span.start.year == span.end.year
+    return f"{days} ({_day(span.start, year=not same_year)} – {_day(span.end)})"
+
+
+def _wrapped_facts(rows: list[tuple[str, str]]) -> Table:
+    """Label and value, as Text throughout: a project name may hold a bracket."""
+    grid = Table.grid(padding=(0, 2))
+    grid.add_column(style="dim", no_wrap=True)
+    grid.add_column(overflow="fold")
+    for label, value in rows:
+        grid.add_row(Text(label), Text(value))
+    return grid
+
+
+def _wrapped_ranking(items: list[wrapped.Ranked]) -> Table:
+    grid = Table.grid(padding=(0, 1), expand=True)
+    grid.add_column(style="dim", justify="right", no_wrap=True)
+    grid.add_column(ratio=1, no_wrap=True, overflow="ellipsis")
+    grid.add_column(style="magenta", width=_BAR_WIDTH, no_wrap=True)
+    grid.add_column(justify="right", no_wrap=True)
+    grid.add_column(justify="right", style="dim", no_wrap=True)
+    for rank, item in enumerate(items, start=1):
+        bar = "█" * max(1, round(item.share * _BAR_WIDTH)) if item.cost else ""
+        grid.add_row(
+            str(rank), Text(item.name), bar, _wrapped_cost(item.cost), f"{item.share:.0%}")
+    return grid
+
+
+def report_wrapped(
+    stats: wrapped.Stats, start: date, end: date, *, machines: int = 0,
+) -> None:
+    """Print the recap, one card per answer, leaving out a card with no data.
+
+    *machines* is how many other machines `-A` added, 0 without it.
+    """
+    local_only = " (this machine)" if machines else ""
+
+    def card(title: str, *body: RenderableType) -> None:
+        console.print(Panel(
+            Group(*body), title=f"[bold]{title}[/bold]", title_align="left",
+            border_style="magenta", width=min(console.width, WRAPPED_WIDTH), padding=(0, 2),
+        ), soft_wrap=False)
+
+    scope = f" · {machines + 1} machines" if machines else ""
+    console.print(f"\n[bold magenta]Your year in slop[/bold magenta]  "
+                  f"[dim]{_day(start)} – {_day(end)}{scope}[/dim]\n")
+
+    card(
+        "Slop produced",
+        Text(f"{_wrapped_tokens(stats.output_tokens)} output tokens", style="bold"),
+        _wrapped_facts([
+            ("API value", _wrapped_cost(stats.cost)),
+            ("All tokens", _wrapped_tokens(stats.total_tokens)),
+            ("Calls", f"{stats.calls:,}"),
+            (f"Sessions{local_only}", f"{stats.sessions:,}"),
+            ("Active days", f"{stats.active_days} of {(end - start).days + 1}"),
+        ]),
+    )
+    if stats.models:
+        card(f"Top models{local_only}", _wrapped_ranking(stats.models))
+    if stats.projects:
+        card(f"Top projects, of {stats.n_projects}", _wrapped_ranking(stats.projects))
+    if stats.busiest:
+        top = stats.busiest
+        card("Busiest day", Text(f"{top.day:%A} {_day(top.day)}", style="bold"), _wrapped_facts([
+            ("API value", _wrapped_cost(top.cost)),
+            ("Output tokens", _wrapped_tokens(top.output_tokens)),
+            ("Mostly to blame", top.project),
+        ]))
+    if stats.streak:
+        rows = [("Longest streak", _wrapped_span(stats.streak))]
+        if stats.longest_break:
+            rows.append(("Longest break", _wrapped_span(stats.longest_break)))
+        card("Streaks", _wrapped_facts(rows))
+    if stats.weekdays:
+        weekday = min(stats.weekdays, key=lambda d: (-stats.weekdays[d], d))
+        # 1 January 2024 was a Monday.
+        rows = [("Peak weekday", f"{date(2024, 1, 1 + weekday):%A}")]
+        notes = []
+        if stats.hours:
+            hour = min(stats.hours, key=lambda h: (-stats.hours[h], h))
+            rows.append(("Peak hour", f"{hour:02d}:00 – {(hour + 1) % 24:02d}:00"))
+            if stats.hour_coverage < 1:
+                # Floored, so a partial count never reads as 100%.
+                notes.append(Text(
+                    f"The hour covers {int(stats.hour_coverage * 100)}% of calls.", style="dim"))
+        card("When it happens", _wrapped_facts(rows), *notes)
+    if stats.plan:
+        plan = stats.plan
+        card("Value vs plan", Text(f"{plan.value / plan.paid:.1f}x", style="bold"), _wrapped_facts([
+            ("API value", _wrapped_cost(plan.value)),
+            ("Plan list price", _wrapped_cost(plan.paid)),
+            ("Counted from", _day(plan.since)),
+        ]))
+    if stats.limit:
+        card("Weekly limit", Text(
+            f"Hit 100% in {stats.limit.hit} of {stats.limit.seen} weekly windows seen here"))
+    who = wrapped.persona(stats)
+    card("Your slop persona", Text(who.name, style="bold"), Text(who.reason))
+
+    if stats.unpriced_calls:
+        console.print(
+            f"[yellow]{stats.unpriced_calls:,} calls have no known price and count as $0.[/yellow]")
+    console.print()
+
+
+def cmd_wrapped(args) -> None:
+    """Print the recap. A range with no records is an answer, so it exits 0."""
+    now = datetime.now().astimezone()
+    try:
+        start, end = wrapped.default_range(
+            now.date(), year=args.year,
+            start=parse_date(args.since).date() if args.since else None,
+            end=parse_date(args.until).date() if args.until else None,
+        )
+    except ValueError as e:
+        print(f"ccreport wrapped: {e}", file=sys.stderr)
+        sys.exit(2)
+    since = parse_date(start.isoformat())
+    # The whole last day: the next midnight, less the smallest step there is.
+    until = parse_date((end + timedelta(days=1)).isoformat()) - timedelta(microseconds=1)
+
+    with (
+        console.status("Counting the slop…") if sys.stdout.isatty() else nullcontext(),
+        _import_diagnostics(None) as notes,
+    ):
+        local = load_all_records(since=since, until=until)
+    remote = _remote_records(since, until, None, None) if args.all else RemoteSpend([], set())
+    if not local and not remote.records:
+        print(f"No usage records between {start} and {end}. No slop to report.")
+        _print_import_diagnostics(notes)
+        return
+
+    stats = wrapped.build(local, remote.records, hide_projects=args.hide_projects)
+    events = load_account_events()
+    stats.plan = wrapped.plan_value(events, [*local, *remote.records], min(until, now))
+    stats.limit = wrapped.weekly_limit(
+        load_rate_limit_snapshots(), AccountTimeline(events).tier_changes(), since, until)
+    report_wrapped(stats, start, end, machines=len(remote.machines))
+    if args.all and not remote.records:
+        console.print("[dim]-A found nothing pulled from other machines. "
+                      "`ccreport server pull` fetches it.[/dim]")
+    _print_import_diagnostics(notes)
+
+
 def main() -> None:
     # Before anything opens the DB: every path below it touches cache_db, and
     # get_connection reads this once, when it opens the singleton connection.
@@ -3173,6 +3343,7 @@ def main() -> None:
                "  ccreport tiers plans.toml # declare plan changes off the receipts\n"
                "  ccreport limits -w session\n"
                "  ccreport speed --by month # latency and tok/s per model\n"
+               "  ccreport wrapped          # your year in slop\n"
                "  ccreport archive --dry-run  # what the purged half folds to\n"
                "  ccreport --server https://ccreport.example.net monthly\n"
                "  ccreport push            # send this machine's records\n"
@@ -3345,6 +3516,18 @@ def main() -> None:
                     help="Only this window type")
     pl.add_argument("--json", "-j", action="store_true", help="Output as JSON")
 
+    pw = sub.add_parser("wrapped", help="Your year in slop: a recap of the last 12 months")
+    pw.add_argument("--year", type=int, help="One calendar year instead")
+    # Stored under the names every other report uses, whose spellings also work.
+    pw.add_argument("--from", "--since", dest="since", metavar="DATE",
+                    help="First day (YYYYMMDD or YYYY-MM-DD)")
+    pw.add_argument("--to", "--until", dest="until", metavar="DATE",
+                    help="Last day, included (YYYYMMDD or YYYY-MM-DD)")
+    pw.add_argument("--hide-projects", action="store_true",
+                    help="Print Project 1, Project 2 and so on, for a screenshot")
+    pw.add_argument("--all", "-A", action="store_true",
+                    help="Add what this account spent on its other machines, as last pulled")
+
     # Default (no subcommand): every report, the account table conditionally.
     parser.add_argument("--since", help="Start date (YYYYMMDD or YYYY-MM-DD)")
     parser.add_argument("--until", help="End date (YYYYMMDD or YYYY-MM-DD)")
@@ -3382,6 +3565,10 @@ def main() -> None:
     # span each call carries. It prints its own tables and none of the others.
     if args.command == "speed":
         cmd_speed(args)
+        return
+    # Needs the hour of each call, so the full record path here too.
+    if args.command == "wrapped":
+        cmd_wrapped(args)
         return
     # Writes the cache and prints its own summary; there is no report behind it.
     if args.command == "archive":

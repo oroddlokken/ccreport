@@ -85,6 +85,10 @@ ccreport, because scan.py stamps the span at parse time and the status line
 reads the same derivation. The span and the turns are pushed (protocol 3), and
 `server/speed.py` folds them through the same `SpeedBucket` for `/speed`.
 
+`wrapped.py` holds the numbers behind `ccreport wrapped`: the range, the
+streaks, the plan value and the persona. It renders nothing and imports no rich;
+the cards are `ccreport.report_wrapped`.
+
 `scan.py` reads the JSONL logs into `ccreport_files`, `ccreport_records` and
 `ccreport_turns` and is the only writer of any of them. It imports no rich, because the push refreshes
 that cache before it sends and the CLI is not always what runs first.
