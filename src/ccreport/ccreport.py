@@ -3283,9 +3283,38 @@ def report_wrapped(
     console.print()
 
 
+def _wrapped_server(needle: str):
+    """The one push.toml server whose URL contains *needle*, or exit 2 naming them.
+
+    The URL and not the label: a label names the machine, so every entry on one
+    machine carries the same one.
+    """
+    from ccreport import push
+
+    servers = push.load_config()
+    if not servers:
+        print(f"ccreport wrapped: --as needs a server in {push.CONFIG_PATH} — "
+              "run `ccreport server connect` first.", file=sys.stderr)
+        sys.exit(2)
+    hits = [s for s in servers if needle in s.url]
+    if len(hits) == 1:
+        return hits[0]
+    which = "matches more than one" if hits else "matches none"
+    urls = ", ".join(sorted(s.url for s in (hits or servers)))
+    print(f"ccreport wrapped: --as {needle} {which} of {urls}.", file=sys.stderr)
+    sys.exit(2)
+
+
 def cmd_wrapped(args) -> None:
     """Print the recap. A range with no records is an answer, so it exits 0."""
     now = datetime.now().astimezone()
+    hidden = None
+    if args.as_server is not None:
+        from ccreport import push
+
+        server = _wrapped_server(args.as_server)
+        # A record with no project was pushed redacted by another machine.
+        hidden = lambda p: p is None or not push.names_project(server, p)  # noqa: E731
     try:
         start, end = wrapped.default_range(
             now.date(), year=args.year,
@@ -3310,7 +3339,7 @@ def cmd_wrapped(args) -> None:
         _print_import_diagnostics(notes)
         return
 
-    stats = wrapped.build(local, remote.records, hide_projects=args.hide_projects)
+    stats = wrapped.build(local, remote.records, hide_projects=args.hide_projects, hidden=hidden)
     events = load_account_events()
     stats.plan = wrapped.plan_value(events, [*local, *remote.records], min(until, now))
     stats.limit = wrapped.weekly_limit(
@@ -3525,6 +3554,9 @@ def main() -> None:
                     help="Last day, included (YYYYMMDD or YYYY-MM-DD)")
     pw.add_argument("--hide-projects", action="store_true",
                     help="Print Project 1, Project 2 and so on, for a screenshot")
+    pw.add_argument("--as", dest="as_server", metavar="SERVER",
+                    help="Fold the projects this push.toml server gets unnamed into "
+                         "'Other projects'. Any unique part of its URL")
     pw.add_argument("--all", "-A", action="store_true",
                     help="Add what this account spent on its other machines, as last pulled")
 

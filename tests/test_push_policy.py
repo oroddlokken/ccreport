@@ -1388,3 +1388,19 @@ class TestExcludeCommands:
                 "server", "exclude", "http://127.0.0.1:8787", "--config", str(configured),
             ])
         assert "name a project to exclude" in capsys.readouterr().err
+
+
+class TestNamesProject:
+    """The predicate redact() and `ccreport wrapped --as` share."""
+
+    @pytest.mark.parametrize(("over", "project", "named"), [
+        ({}, "ccr-projA", True),
+        ({}, "ccr-projB", False),
+        ({"restricted": False, "allow": ()}, "ccr-projB", True),
+        ({"restricted": False, "allow": (), "exclude": ("ccr-projB",)}, "ccr-projB", False),
+        ({"exclude": ("ccr-projA",)}, "ccr-projA", False),
+    ], ids=["allowed", "restricted", "open", "excluded", "in-both"])
+    def test_it_matches_what_redact_strips(self, over, project, named):
+        server = _server(**over)
+        assert push.names_project(server, project) is named
+        assert (push.redact(_record(project=project), server)["project"] is not None) is named

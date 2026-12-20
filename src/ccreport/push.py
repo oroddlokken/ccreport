@@ -498,13 +498,22 @@ cost every connected machine its whole corpus for nothing.
 """
 
 
-def redact(rec: dict, server: ServerConfig) -> dict:
-    """Strip a record's identity unless its project is named on this server.
+def names_project(server: ServerConfig, project: str | None) -> bool:
+    """Whether *server* gets *project* under its own name.
 
     Two lists decide that, and they compose rather than take precedence over
     each other: *exclude* strips whatever else is true, and *allow* is what
     survives a restriction. A project in both is stripped, which is the only
     reading that keeps `exclude` meaning what it says.
+    """
+    return project not in server.exclude and (not server.restricted or project in server.allow)
+
+
+def redact(rec: dict, server: ServerConfig) -> dict:
+    """Strip a record's identity unless its project is named on this server.
+
+    `names_project` decides which; `ccreport wrapped --as` asks it the same
+    question, so a recap hides what the server would not be told.
 
     What survives is everything the money is made of: model, timestamps and
     token counts. What goes is project, cwd, repo and session id, all four to
@@ -516,8 +525,7 @@ def redact(rec: dict, server: ServerConfig) -> dict:
     count per bucket says how much hidden work there was. All of it lands in one
     bucket per account instead, which the server names.
     """
-    project = rec["project"]
-    if project not in server.exclude and (not server.restricted or project in server.allow):
+    if names_project(server, rec["project"]):
         return rec
     stripped = {**rec, "project": None, "cwd": None, "repo": None, "sid": None}
     if "thread_id" in stripped:

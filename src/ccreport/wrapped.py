@@ -21,10 +21,13 @@ from ccreport.tier_timeline import TIER_FIELDS, Entry, TierTimeline
 from ccreport.windows import implausible_reset, window_instances
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Callable, Sequence
 
 TOP_N = 5
 SYNTHETIC = "<synthetic>"
+OTHER_PROJECTS = "Other projects"
+"""What every project `hidden` names is folded into: one row, so the cards
+show neither the names nor how many there were."""
 
 # Persona thresholds. Shares are of calls, except the project ones, which are
 # of cost. An even spread puts 7/24 = 29% of calls in the night hours, 4/24 =
@@ -177,17 +180,24 @@ def _streak_and_break(days: list[date]) -> tuple[Span | None, Span | None]:
 
 def build(
     local: list[UsageRecord], remote: Sequence[UsageRecord] = (), *,
-    hide_projects: bool = False,
+    hide_projects: bool = False, hidden: Callable[[str | None], bool] | None = None,
 ) -> Stats:
     """Fold the records into every card that needs nothing but records.
 
     *remote* is what `-A` pulled: one row per (machine, day, project), with no
     model, session or hour. It counts toward every total and is left out of
     the cards it cannot answer.
+
+    *hidden* says which projects fold into OTHER_PROJECTS. Their spend stays in
+    every total; only the name and the count of projects go.
     """
     records = [*local, *remote]
     nok = NokCtx()
-    projects = bucket_by(records, lambda r: r.project, nok)
+
+    def project_of(r: UsageRecord) -> str:
+        return OTHER_PROJECTS if hidden is not None and hidden(r.project) else r.project
+
+    projects = bucket_by(records, project_of, nok)
     order = sorted(projects, key=lambda p: (-projects[p].cost, p))
     names = {
         p: f"Project {i}" if hide_projects else p for i, p in enumerate(order, start=1)
@@ -201,7 +211,7 @@ def build(
     if by_day:
         top = min(by_day, key=lambda d: (-by_day[d].cost, d))
         that_day = bucket_by(
-            [r for r in worked if r.day_key() == top], lambda r: r.project, nok)
+            [r for r in worked if r.day_key() == top], project_of, nok)
         main = min(that_day, key=lambda p: (-that_day[p].cost, p))
         busiest = BusiestDay(
             date.fromisoformat(top), by_day[top].cost,

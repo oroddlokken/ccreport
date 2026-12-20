@@ -230,7 +230,10 @@ for details.
 day, longest streak, peak hour, value against the plan price and a persona.
 `--year 2026`, or `--from` and `--to`, picks another range; the last day is
 included. `--hide-projects` prints Project 1, Project 2 and so on instead of
-names. `-A` adds what the account spent on its other machines, as last pulled.
+names. `--as <server>` names only what that push.toml server is told, matched
+on any unique part of its URL, and folds the rest into one `Other projects` row:
+`--as home` for the personal projects, `--as work` for the work ones. `-A` adds
+what the account spent on its other machines, as last pulled.
 
 Costs are priced per record from a pricing table in `src/ccreport/pricing.py`,
 deduplicated by the log's own `message.id`/`requestId`, and grouped into
