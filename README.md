@@ -214,6 +214,7 @@ ccreport tool                              # totals by tool
 ccreport daily --tool claude                # select one tool
 ccreport --tool codex --json                # local calls, including reasoning metadata
 ccreport limits -w session                  # rate-limit window history
+ccreport wrapped                            # your year in slop, last 12 months
 ```
 
 Interactive local reports show a temporary status while updating logs. When
@@ -224,6 +225,12 @@ timings (`startup-timings.json`) live beside `cache.db`, normally in
 `~/.local/share/ccreport/`. `ccreport --debug` also prints timings to stderr;
 see the [calculation reference](docs/calculation-reference.md#13-interactive-report-startup-and-diagnostics)
 for details.
+
+`ccreport wrapped` is a recap to screenshot: top models and projects, busiest
+day, longest streak, peak hour, value against the plan price and a persona.
+`--year 2026`, or `--from` and `--to`, picks another range; the last day is
+included. `--hide-projects` prints Project 1, Project 2 and so on instead of
+names. `-A` adds what the account spent on its other machines, as last pulled.
 
 Costs are priced per record from a pricing table in `src/ccreport/pricing.py`,
 deduplicated by the log's own `message.id`/`requestId`, and grouped into

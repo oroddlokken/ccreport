@@ -1,0 +1,299 @@
+"""Tests for `ccreport wrapped`: the range, the numbers, the persona and the cards."""
+
+from __future__ import annotations
+
+import io
+import sys
+from collections import Counter
+from datetime import UTC, date, datetime, timedelta
+
+import pytest
+import report_fixture
+from _narrow import present
+from rich.console import Console
+
+from ccreport import aggregate, cache_db, wrapped
+from ccreport import ccreport as ccr
+from ccreport.aggregate import TokenCounts, UsageRecord
+
+TODAY = date(2026, 12, 20)
+
+
+def _rec(
+    when: datetime, *, cost: float = 1.0, project: str = "app", count: int = 1,
+    model: str = "claude-opus-4-5-20260101", sid: str = "s1", output: int = 100,
+    source: str = "claude",
+) -> UsageRecord:
+    """A record at *when*, which is local time, the zone days are bucketed in."""
+    return UsageRecord(
+        message_id="", model=model, tokens=TokenCounts(input=10, output=output),
+        timestamp=when.astimezone(), session_id=sid, project=project,
+        cost_usd=cost, count=count, source=source,
+    )
+
+
+def _at(month: int, day: int, hour: int = 12) -> datetime:
+    return datetime(2026, month, day, hour)  # noqa: DTZ001 - local on purpose
+
+
+class TestRange:
+    def test_the_default_is_the_twelve_months_ending_today(self):
+        assert wrapped.default_range(TODAY) == (date(2025, 12, 21), TODAY)
+
+    def test_a_leap_day_has_a_year_before_it(self):
+        day = date(2028, 2, 29)
+        assert wrapped.default_range(day) == (date(2027, 3, 1), day)
+
+    def test_a_past_year_is_whole_and_the_current_one_stops_today(self):
+        assert wrapped.default_range(TODAY, year=2025) == (date(2025, 1, 1), date(2025, 12, 31))
+        assert wrapped.default_range(TODAY, year=2026) == (date(2026, 1, 1), TODAY)
+
+    def test_from_runs_to_today_and_to_reaches_back_a_year(self):
+        assert wrapped.default_range(TODAY, start=date(2026, 3, 1)) == (date(2026, 3, 1), TODAY)
+        assert wrapped.default_range(TODAY, end=date(2026, 6, 30)) == (
+            date(2025, 7, 1), date(2026, 6, 30))
+
+    @pytest.mark.parametrize("kwargs", [
+        {"year": 2026, "start": date(2026, 1, 1)},
+        {"year": 2026, "end": date(2026, 1, 1)},
+        {"year": 2027},
+        {"year": 0},
+        {"start": date(2026, 5, 2), "end": date(2026, 5, 1)},
+        {"start": date(2027, 1, 1)},
+    ])
+    def test_a_contradiction_is_refused(self, kwargs):
+        with pytest.raises(ValueError, match=r"year|range"):
+            wrapped.default_range(TODAY, **kwargs)
+
+
+class TestBuild:
+    def test_streak_and_break(self):
+        days = [_at(1, 1), _at(1, 2), _at(1, 6), _at(1, 7), _at(1, 8), _at(1, 10)]
+        stats = wrapped.build([_rec(d) for d in days])
+        assert stats.active_days == 6
+        assert stats.streak == wrapped.Span(date(2026, 1, 6), date(2026, 1, 8))
+        assert stats.longest_break == wrapped.Span(date(2026, 1, 3), date(2026, 1, 5))
+        assert (present(stats.streak).days, present(stats.longest_break).days) == (3, 3)
+
+    def test_a_streak_crosses_the_new_year(self):
+        stats = wrapped.build([
+            _rec(datetime(2025, 12, 31, 12)), _rec(_at(1, 1))])  # noqa: DTZ001
+        assert stats.streak == wrapped.Span(date(2025, 12, 31), date(2026, 1, 1))
+        assert stats.longest_break is None
+
+    def test_a_synthetic_only_day_is_not_active(self):
+        stats = wrapped.build([_rec(_at(1, 1)), _rec(_at(1, 2), model="<synthetic>", cost=0)])
+        assert stats.active_days == 1
+        assert [m.name for m in stats.models] == ["opus-4-5"]
+
+    def test_calls_add_count_and_an_archived_row_has_no_hour(self):
+        stats = wrapped.build([_rec(_at(1, 1, 9)), _rec(_at(1, 1, 23), count=3)])
+        assert stats.calls == 4
+        assert stats.hours == {9: 1}
+        assert stats.hour_coverage == 0.25
+        assert stats.weekdays == {3: 4}
+
+    def test_busiest_day_is_by_cost_and_names_its_main_project(self):
+        stats = wrapped.build([
+            _rec(_at(1, 1), cost=5, project="a"),
+            _rec(_at(1, 2), cost=2, project="a"),
+            _rec(_at(1, 2), cost=4, project="b"),
+        ])
+        assert stats.busiest == wrapped.BusiestDay(date(2026, 1, 2), 6, 200, "b")
+
+    def test_hidden_projects_are_numbered_by_cost_everywhere(self):
+        stats = wrapped.build(
+            [_rec(_at(1, 1), cost=1, project="secret"), _rec(_at(1, 1), cost=2, project="other")],
+            hide_projects=True)
+        assert [p.name for p in stats.projects] == ["Project 1", "Project 2"]
+        assert present(stats.busiest).project == "Project 1"
+
+    def test_remote_rows_count_toward_totals_and_not_the_local_cards(self):
+        remote = _rec(_at(1, 2, 3), cost=9, project="far", model=ccr.REMOTE_MODEL, sid="")
+        stats = wrapped.build([_rec(_at(1, 1, 9))], [remote])
+        assert (stats.cost, stats.calls, stats.active_days) == (10, 2, 2)
+        assert stats.projects[0].name == "far"
+        assert stats.sessions == 1
+        assert [m.name for m in stats.models] == ["opus-4-5"]
+        assert stats.hours == {9: 1}
+
+
+def _event(ts: datetime, tier: str | None, source: str = "capture") -> dict:
+    return {
+        "ts": ts.timestamp(), "source": source, "account_uuid": "u1", "email": "a@b.example",
+        "organization_name": None, "seat_tier": None, "user_rate_limit_tier": tier,
+        "organization_rate_limit_tier": None,
+    }
+
+
+class TestPlanValue:
+    END = datetime(2026, 9, 1, tzinfo=UTC)
+    MAX = "default_claude_max_20x"
+
+    def test_both_sides_start_where_the_plan_is_known(self):
+        records = [
+            _rec(datetime(2026, 6, 1, tzinfo=UTC), cost=500),
+            _rec(datetime(2026, 7, 10, tzinfo=UTC), cost=1000),
+        ]
+        got = present(wrapped.plan_value(
+            [_event(datetime(2026, 7, 1, tzinfo=UTC), self.MAX)], records, self.END))
+        assert got.value == 1000
+        assert got.paid == pytest.approx(400)
+
+    def test_silence_keeps_the_plan_and_a_declared_end_stops_it(self):
+        records = [_rec(datetime(2026, 7, 1, tzinfo=UTC), cost=1000)]
+        opened = _event(datetime(2026, 7, 1, tzinfo=UTC), self.MAX)
+        august = datetime(2026, 8, 1, tzinfo=UTC)
+        silent = wrapped.plan_value([opened, _event(august, None)], records, self.END)
+        ended = wrapped.plan_value([opened, _event(august, None, "backfill")], records, self.END)
+        assert present(silent).paid == pytest.approx(400)
+        assert present(ended).paid == pytest.approx(200)
+
+    def test_other_tools_are_not_value_from_a_claude_plan(self):
+        day = datetime(2026, 7, 1, tzinfo=UTC)
+        records = [_rec(day, cost=10), _rec(day, cost=90, source="codex", model="gpt-5")]
+        got = present(wrapped.plan_value([_event(day, self.MAX)], records, self.END))
+        assert got.value == 10
+
+    def test_no_known_price_is_no_card(self):
+        day = datetime(2026, 7, 1, tzinfo=UTC)
+        assert wrapped.plan_value([], [_rec(day)], self.END) is None
+        assert wrapped.plan_value([_event(day, "mystery")], [_rec(day)], self.END) is None
+
+
+def _sample(ts: datetime, pct: float, reset: datetime, window: str = "week") -> dict:
+    return {"window": window, "model": None, "ts": ts.timestamp(),
+            "resets_at": reset.timestamp(), "used_pct": pct}
+
+
+def test_weekly_limit_counts_weeks_in_range():
+    start = datetime(2026, 3, 1, tzinfo=UTC)
+    end = start + timedelta(days=30)
+    week1, week2 = start + timedelta(days=7), start + timedelta(days=14)
+    samples = [
+        _sample(start - timedelta(days=1), 100, start + timedelta(days=1)),
+        _sample(start + timedelta(days=2), 40, week1),
+        _sample(start + timedelta(days=3), 100, week1, "session"),
+        _sample(start + timedelta(days=8), 60, week2),
+        _sample(start + timedelta(days=9), 99.6, week2),
+    ]
+    assert wrapped.weekly_limit(samples, [], start, end) == wrapped.WeeklyLimit(hit=1, seen=2)
+    assert wrapped.weekly_limit([], [], start, end) is None
+
+
+def _stats(**changes) -> wrapped.Stats:
+    """Numbers no persona but the default matches, with *changes* on top."""
+    stats = wrapped.build([_rec(_at(1, 5)), _rec(_at(1, 6), project="b")])
+    for name, value in changes.items():
+        setattr(stats, name, value)
+    return stats
+
+
+@pytest.mark.parametrize(("changes", "name"), [
+    ({}, "The Steady Producer"),
+    ({"limit": wrapped.WeeklyLimit(2, 8)}, "The Rate-Limit Regular"),
+    ({"limit": wrapped.WeeklyLimit(1, 1)}, "The Steady Producer"),
+    ({"hours": {23: 35, 12: 65}}, "The Night Owl"),
+    ({"hours": {6: 30, 12: 70}}, "The Early Bird"),
+    ({"weekdays": {5: 40, 1: 60}}, "The Weekend Warrior"),
+    ({"streak": wrapped.Span(date(2026, 1, 1), date(2026, 1, 30))}, "The Daily Driver"),
+    ({"projects": [wrapped.Ranked("a", 7, 0.7)]}, "The Monogamist"),
+    ({"projects": [wrapped.Ranked("a", 1, 1.0)], "n_projects": 1}, "The Steady Producer"),
+    ({"projects": [wrapped.Ranked("a", 2, 0.2)], "n_projects": 20}, "The Project Hoarder"),
+    # The earlier rule wins where two match.
+    ({"limit": wrapped.WeeklyLimit(4, 8), "hours": {23: 1}}, "The Rate-Limit Regular"),
+])
+def test_persona(changes, name):
+    assert wrapped.persona(_stats(**changes)).name == name
+
+
+@pytest.fixture
+def run(tmp_path, monkeypatch, capsys):
+    """Run the command over given records, and return what it printed."""
+    monkeypatch.setenv("CLAUDE_CACHE_SNAPSHOT_DISABLE", "1")
+    monkeypatch.setattr(cache_db, "DB_PATH", tmp_path / "cache.db")
+    monkeypatch.setattr(cache_db, "_conn", None)
+
+    def _run(records, *argv, remote=None):
+        buf = io.StringIO()
+        monkeypatch.setattr(ccr, "console", Console(file=buf, width=100, soft_wrap=True))
+        monkeypatch.setattr(ccr, "load_all_records", lambda since, until: [
+            r for r in records if since <= r.timestamp <= until])
+        if remote is not None:
+            monkeypatch.setattr(ccr, "_remote_records", lambda *_a: remote)
+        monkeypatch.setattr(sys, "argv", ["ccreport", "wrapped", *argv])
+        ccr.main()
+        return buf.getvalue() + capsys.readouterr().out
+
+    yield _run
+    if cache_db._conn is not None:
+        cache_db._conn.close()
+        cache_db._conn = None
+
+
+class TestCommand:
+    def test_only_the_asked_for_year_and_all_of_its_last_day(self, run):
+        records = [
+            _rec(datetime(2024, 12, 31, 23, 59), cost=100),  # noqa: DTZ001
+            _rec(datetime(2025, 1, 1, 0, 0), cost=20),  # noqa: DTZ001
+            _rec(datetime(2025, 12, 31, 23, 59), cost=30),  # noqa: DTZ001
+            _rec(datetime(2026, 1, 1, 0, 0), cost=100),  # noqa: DTZ001
+        ]
+        out = run(records, "--year", "2025")
+        assert "1 Jan 2025 – 31 Dec 2025" in out
+        assert "$50" in out
+        assert "2 of 365" in out
+
+    def test_from_and_to_include_both_days(self, run):
+        records = [_rec(_at(1, d, 18), cost=10) for d in range(1, 5)]
+        assert "$20" in run(records, "--from", "2026-01-02", "--to", "20260103")
+
+    def test_no_records_is_one_line_and_no_error(self, run):
+        out = run([], "--year", "2025")
+        assert out.strip() == (
+            "No usage records between 2025-01-01 and 2025-12-31. No slop to report.")
+
+    def test_a_contradiction_exits_2(self, run, capsys):
+        with pytest.raises(SystemExit) as e:
+            run([], "--year", "2025", "--from", "20250101")
+        assert e.value.code == 2
+        assert "--year" in capsys.readouterr().err
+
+    def test_cards_without_data_are_left_out(self, run):
+        out = run([_rec(_at(1, 1))], "--year", "2026")
+        assert "Top models" in out
+        assert "Value vs plan" not in out
+        assert "Weekly limit" not in out
+        assert "The hour covers" not in out
+
+    def test_a_partial_hour_count_states_its_coverage(self, run):
+        out = run([_rec(_at(1, 1)), _rec(_at(1, 1), count=3)], "--year", "2026")
+        assert "covers 25% of calls" in out
+
+    def test_hidden_names_print_nowhere(self, run):
+        records = [_rec(_at(1, 1), project="secret")]
+        assert "secret" in run(records, "--year", "2026")
+        assert "secret" not in run(records, "--year", "2026", "--hide-projects")
+
+    def test_a_bracketed_project_name_is_printed_as_is(self, run):
+        assert "[red]app" in run([_rec(_at(1, 1), project="[red]app")], "--year", "2026")
+
+    def test_all_adds_other_machines_and_labels_what_stays_local(self, run):
+        remote = ccr.RemoteSpend(
+            [_rec(_at(1, 2), cost=40, model=ccr.REMOTE_MODEL, sid="")], {"laptop"})
+        local = [_rec(_at(1, 1), cost=10)]
+        merged = run(local, "--year", "2026", "-A", remote=remote)
+        assert "$50" in merged
+        assert "2 machines" in merged
+        assert "Top models (this machine)" in merged
+        assert "$50" not in run(local, "--year", "2026", remote=remote)
+
+
+def test_totals_match_the_other_reports():
+    records = report_fixture.build_records(aggregate)
+    stats = wrapped.build(records)
+    total = aggregate.daily_rows(records, aggregate.NokCtx()).total
+    assert stats.cost == pytest.approx(total.cost)
+    assert stats.calls == total.count
+    assert stats.total_tokens == total.tokens.total
+    assert sum(Counter(stats.weekdays).values()) == total.count - 1  # <synthetic>

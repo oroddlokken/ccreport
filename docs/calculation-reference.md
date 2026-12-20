@@ -2105,3 +2105,41 @@ is marked stopped only when an exception leaves that phase; an outer exception
 already under handling does not mark a successful phase as stopped. Until the
 first completed scan, the index time is unknown. `--debug` echoes durations to
 stderr.
+
+## 14. Year Recap
+
+`ccreport wrapped` (`wrapped.py` for the numbers, `ccreport.report_wrapped` for
+the cards) reads the full record path, so its totals are those of the other
+reports over the same days. The default range is the 12 months ending today;
+`--year`, `--from` and `--to` override it. Unlike `--until` on the other
+reports, which stops at that day's midnight, the last day is included.
+
+| Card | Rule |
+|------|------|
+| Totals | Every record, calls summed over `count` |
+| Top models | Cost by `short_model`, `<synthetic>` left out |
+| Active days, streak, break | Local days with a non-synthetic call. A break lies between two active days |
+| Peak weekday | Calls by local day |
+| Peak hour | Local records with `count == 1`. An archived row standing for more calls is stamped with its last one, so it has no usable hour. The card prints the share covered |
+| Value vs plan | Claude records against `prorated_plan_cost`, both from the later of the first record and the first event with a known price |
+| Weekly limit | Distinct `week` reset times with a sample in range, and those where `hit_limit` |
+
+A card with no data is omitted. An `account_events` row with no tier is skipped
+as silence unless its source is `backfill`, which declares a plan that ended.
+
+`-A` adds the pulled day rows to the totals, projects, days and plan value. They
+carry no model, session or hour, so those figures stay local and are labelled.
+
+The persona is the first match, in this order; the thresholds are constants in
+`wrapped.py`:
+
+| Persona | Condition |
+|---------|-----------|
+| The Rate-Limit Regular | At least 2 weekly windows hit, and 25% of those seen |
+| The Night Owl | 35% of timed calls from 22:00 to 05:00 |
+| The Early Bird | 30% of timed calls from 05:00 to 09:00 |
+| The Weekend Warrior | 40% of calls on Saturday or Sunday |
+| The Daily Driver | A streak of 30 days |
+| The Monogamist | One of several projects took 70% of the cost |
+| The Project Hoarder | 20 projects, none with 25% of the cost |
+| The Steady Producer | None of the above |
