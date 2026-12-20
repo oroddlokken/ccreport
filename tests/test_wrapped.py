@@ -12,7 +12,7 @@ import report_fixture
 from _narrow import present
 from rich.console import Console
 
-from ccreport import aggregate, cache_db, wrapped
+from ccreport import aggregate, cache_db, push, wrapped
 from ccreport import ccreport as ccr
 from ccreport.aggregate import TokenCounts, UsageRecord
 
@@ -107,6 +107,23 @@ class TestBuild:
             hide_projects=True)
         assert [p.name for p in stats.projects] == ["Project 1", "Project 2"]
         assert present(stats.busiest).project == "Project 1"
+
+    def test_hidden_projects_fold_into_one_row_and_keep_their_spend(self):
+        records = [
+            _rec(_at(1, 1), cost=5, project="work-a"),
+            _rec(_at(1, 1), cost=4, project="work-b"),
+            _rec(_at(1, 2), cost=3, project="mine"),
+        ]
+        stats = wrapped.build(records, hidden=lambda p: p != "mine")
+        assert [(p.name, p.cost) for p in stats.projects] == [
+            (wrapped.OTHER_PROJECTS, 9), ("mine", 3)]
+        assert (stats.n_projects, stats.cost) == (2, 12)
+        assert present(stats.busiest).project == wrapped.OTHER_PROJECTS
+
+    def test_the_fold_and_numbering_compose(self):
+        records = [_rec(_at(1, 1), cost=5, project="work"), _rec(_at(1, 1), cost=1, project="mine")]
+        stats = wrapped.build(records, hide_projects=True, hidden=lambda p: p == "work")
+        assert [p.name for p in stats.projects] == ["Project 1", "Project 2"]
 
     def test_remote_rows_count_toward_totals_and_not_the_local_cards(self):
         remote = _rec(_at(1, 2, 3), cost=9, project="far", model=ccr.REMOTE_MODEL, sid="")
@@ -207,6 +224,15 @@ def test_persona(changes, name):
     assert wrapped.persona(_stats(**changes)).name == name
 
 
+def _push_toml(tmp_path, monkeypatch) -> None:
+    """A restricted home server naming 'mine' and an open office one excluding it."""
+    path = tmp_path / "push.toml"
+    push.write_server(path, "https://home.example", {
+        "token": "t", "restricted": True, "allow": ["mine"]})
+    push.write_server(path, "https://office.example", {"token": "t", "exclude": ["mine"]})
+    monkeypatch.setattr(push, "CONFIG_PATH", path)
+
+
 @pytest.fixture
 def run(tmp_path, monkeypatch, capsys):
     """Run the command over given records, and return what it printed."""
@@ -274,6 +300,34 @@ class TestCommand:
         records = [_rec(_at(1, 1), project="secret")]
         assert "secret" in run(records, "--year", "2026")
         assert "secret" not in run(records, "--year", "2026", "--hide-projects")
+
+    def test_as_folds_what_that_server_gets_unnamed(self, run, tmp_path, monkeypatch):
+        _push_toml(tmp_path, monkeypatch)
+        records = [_rec(_at(1, 1), project="work"), _rec(_at(1, 1), project="mine")]
+        home = run(records, "--year", "2026", "--as", "home")
+        assert "mine" in home
+        assert "work" not in home
+        assert wrapped.OTHER_PROJECTS in home
+        office = run(records, "--year", "2026", "--as", "office")
+        assert "work" in office
+        assert "mine" not in office
+
+    @pytest.mark.parametrize(("needle", "says"), [
+        ("example", "matches more than one"), ("nowhere", "matches none")])
+    def test_as_needs_exactly_one_server(self, run, tmp_path, monkeypatch, capsys, needle, says):
+        _push_toml(tmp_path, monkeypatch)
+        with pytest.raises(SystemExit) as e:
+            run([_rec(_at(1, 1))], "--year", "2026", "--as", needle)
+        assert e.value.code == 2
+        err = capsys.readouterr().err
+        assert says in err
+        assert "https://home.example" in err
+
+    def test_as_without_a_push_toml_says_how_to_get_one(self, run, tmp_path, monkeypatch, capsys):
+        monkeypatch.setattr(push, "CONFIG_PATH", tmp_path / "push.toml")
+        with pytest.raises(SystemExit):
+            run([_rec(_at(1, 1))], "--year", "2026", "--as", "home")
+        assert "server connect" in capsys.readouterr().err
 
     def test_a_bracketed_project_name_is_printed_as_is(self, run):
         assert "[red]app" in run([_rec(_at(1, 1), project="[red]app")], "--year", "2026")
