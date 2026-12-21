@@ -6,6 +6,10 @@
 
 - **`ccreport wrapped --as <server>` shows only what that server is told.** It reads the server's `allow` and `exclude` lists from push.toml and folds every project the server gets unnamed into one `Other projects` row, so the spend still counts but neither the names nor how many projects there were appear. Pick the server by any unique part of its URL: `--as home` for a screenshot of your personal projects, `--as work` for the work ones.
 
+### Fixed
+
+- **Opus 5.6 and Sonnet 5.6 are priced at their own rates.** Without a price of their own they were charged as Opus 5 and Sonnet 5, which put Opus 5.6 input and output 25% too high and overstated cache reads on both. A server needs this version too, and then a `ccreport server push --full` from each machine to reprice the records it already stored.
+
 ## 0.4.0 (2026-12-20)
 
 ### Added

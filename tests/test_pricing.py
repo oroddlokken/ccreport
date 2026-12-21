@@ -148,6 +148,24 @@ class TestFindPricing:
         assert (prices["input"], prices["output"]) == (10e-06, 50e-06)
         assert prices["cache_read"] == 1e-06
 
+    @pytest.mark.parametrize(("model", "expected"), [
+        ("claude-opus-5-6", (4e-06, 20e-06, 5e-06, 0.2e-06)),
+        ("claude-opus-5-6-20261221", (4e-06, 20e-06, 5e-06, 0.2e-06)),
+        ("claude-sonnet-5-6", (2e-06, 10e-06, 2.5e-06, 0.1e-06)),
+        ("claude-opus-5", (5e-06, 25e-06, 6.25e-06, 0.5e-06)),
+        ("claude-opus-5-5", (4e-06, 20e-06, 5e-06, 0.2e-06)),
+        ("claude-sonnet-5", (2e-06, 10e-06, 2.5e-06, 0.2e-06)),
+        ("claude-sonnet-5-5", (2e-06, 10e-06, 2.5e-06, 0.1e-06)),
+    ])
+    def test_prices_once_5_6_ships(self, model, expected):
+        """The 5.6 models have their own rates and the older 5.x ones keep theirs."""
+        prices = present(find_pricing(model, datetime(2026, 12, 21, 12, tzinfo=UTC)))
+        assert tuple(prices[k] for k in ("input", "output", "cache_create", "cache_read")) == expected
+
+    def test_opus_5_6_has_no_fast_price_yet(self):
+        prices = present(find_pricing("claude-opus-5-6", datetime(2026, 12, 21, 12, tzinfo=UTC)))
+        assert "fast" not in prices
+
 
 class TestTieredCost:
     def test_below_threshold_no_tier(self):
