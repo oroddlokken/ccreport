@@ -18,7 +18,7 @@ from typing import TYPE_CHECKING, Any
 from ccreport import pricing, sources
 from ccreport.aggregate import NokCtx, UsageRecord, bucket_by, short_model
 from ccreport.tier_timeline import TIER_FIELDS, Entry, TierTimeline
-from ccreport.windows import implausible_reset, window_instances
+from ccreport.windows import WindowInstance, implausible_reset, window_instances
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
@@ -80,9 +80,19 @@ class PlanValue:
 
 
 @dataclass(frozen=True)
-class WeeklyLimit:
+class LimitPace:
+    pct: int
+    seconds: float
+    """From the window opening to the first sample at *pct*."""
+    day: date
+
+
+@dataclass(frozen=True)
+class LimitHits:
     hit: int
     seen: int
+    best: LimitPace | None = None
+    """The fastest window to 100%, or the fullest one where none got there."""
 
 
 @dataclass(frozen=True)
@@ -113,7 +123,10 @@ class Stats:
     hour_coverage: float
     """The share of all calls that *hours* counts."""
     plan: PlanValue | None = None
-    limit: WeeklyLimit | None = None
+    limit: LimitHits | None = None
+    """The weekly windows, which the persona reads."""
+    session_limit: LimitHits | None = None
+    """The 5-hour windows."""
     project_names: dict[str, str] = field(default_factory=dict)
     """Every project's printed name, numbered by cost when names are hidden."""
 
@@ -295,26 +308,49 @@ def plan_value(
     )
 
 
-def weekly_limit(
-    samples: list[dict[str, Any]], tier_changes: Sequence[float],
+def _limit_pace(instance: WindowInstance) -> LimitPace:
+    """How long *instance* took to reach its peak, or 100% where it filled.
+
+    A stretch that opened on a plan change counts from its first sample: the
+    window's own opening belongs to the allowance before it.
+    """
+    pct = round(instance.peak)
+    ts = next(s["ts"] for s in instance.samples if round(s["used_pct"]) >= min(pct, 100))
+    opened = instance.started_at
+    if instance.rebased or opened is None:
+        opened = instance.first_ts
+    return LimitPace(
+        pct=min(pct, 100), seconds=max(0.0, ts - opened),
+        day=datetime.fromtimestamp(ts, tz=UTC).astimezone().date(),
+    )
+
+
+def limit_hits(
+    window: str, samples: list[dict[str, Any]], tier_changes: Sequence[float],
     start: datetime, end: datetime,
-) -> WeeklyLimit | None:
-    """How many sampled 7-day windows filled, or None with no sample in range.
+) -> LimitHits | None:
+    """How many sampled windows named *window* filled, or None with no sample in range.
+
+    *window* is the stored name: "session" for the 5-hour one, "week" for the 7-day one.
 
     Counted by reset time, so a window a plan change split into two fill
-    curves is still one week.
+    curves is still one window.
     """
-    weekly = [
+    in_range = [
         s for s in samples
-        if s["window"] == "week" and not implausible_reset(s)
+        if s["window"] == window and not implausible_reset(s)
         and start.timestamp() <= s["ts"] <= end.timestamp()
     ]
-    instances = window_instances(weekly, tier_changes)
+    instances = window_instances(in_range, tier_changes)
     if not instances:
         return None
-    return WeeklyLimit(
+    return LimitHits(
         hit=len({i.resets_at for i in instances if i.hit_limit}),
         seen=len({i.resets_at for i in instances}),
+        best=min(
+            (_limit_pace(i) for i in instances if round(i.peak) > 0),
+            key=lambda p: (-p.pct, p.seconds), default=None,
+        ),
     )
 
 

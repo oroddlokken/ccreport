@@ -3173,6 +3173,21 @@ def _day(d: date, *, year: bool = True) -> str:
     return f"{d.day} {d:%b %Y}" if year else f"{d.day} {d:%b}"
 
 
+def _wrapped_elapsed(seconds: float) -> str:
+    """A time to a limit: 3h 07m, or 6d 23h from a day up."""
+    days, rest = divmod(int(seconds), 86400)
+    return f"{days}d {rest // 3600}h" if days else _fmt_span(seconds)
+
+
+def _wrapped_limit(limit: wrapped.LimitHits, name: str) -> list[Text]:
+    """A limit card's lines: how often it filled, and the fastest or closest time."""
+    lines = [Text(f"Hit 100% in {limit.hit} of {limit.seen} {name} windows seen here")]
+    if best := limit.best:
+        label = "Fastest" if limit.hit else "Closest"
+        lines.append(Text(f"{label}: {best.pct}% in {_wrapped_elapsed(best.seconds)}, {_day(best.day)}"))
+    return lines
+
+
 def _wrapped_span(span: wrapped.Span) -> str:
     days = f"{span.days} day" + ("" if span.days == 1 else "s")
     if span.days == 1:
@@ -3271,9 +3286,10 @@ def report_wrapped(
             ("Plan list price", _wrapped_cost(plan.paid)),
             ("Counted from", _day(plan.since)),
         ]))
+    if stats.session_limit:
+        card("5-hour limit", *_wrapped_limit(stats.session_limit, "5-hour"))
     if stats.limit:
-        card("Weekly limit", Text(
-            f"Hit 100% in {stats.limit.hit} of {stats.limit.seen} weekly windows seen here"))
+        card("Weekly limit", *_wrapped_limit(stats.limit, "weekly"))
     who = wrapped.persona(stats)
     card("Your slop persona", Text(who.name, style="bold"), Text(who.reason))
 
@@ -3342,8 +3358,9 @@ def cmd_wrapped(args) -> None:
     stats = wrapped.build(local, remote.records, hide_projects=args.hide_projects, hidden=hidden)
     events = load_account_events()
     stats.plan = wrapped.plan_value(events, [*local, *remote.records], min(until, now))
-    stats.limit = wrapped.weekly_limit(
-        load_rate_limit_snapshots(), AccountTimeline(events).tier_changes(), since, until)
+    samples, tier_changes = load_rate_limit_snapshots(), AccountTimeline(events).tier_changes()
+    stats.session_limit = wrapped.limit_hits("session", samples, tier_changes, since, until)
+    stats.limit = wrapped.limit_hits("week", samples, tier_changes, since, until)
     report_wrapped(stats, start, end, machines=len(remote.machines))
     if args.all and not remote.records:
         console.print("[dim]-A found nothing pulled from other machines. "

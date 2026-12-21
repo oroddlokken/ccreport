@@ -5,6 +5,7 @@
 ### Added
 
 - **`ccreport wrapped --as <server>` shows only what that server is told.** It reads the server's `allow` and `exclude` lists from push.toml and folds every project the server gets unnamed into one `Other projects` row, so the spend still counts but neither the names nor how many projects there were appear. Pick the server by any unique part of its URL: `--as home` for a screenshot of your personal projects, `--as work` for the work ones.
+- **`ccreport wrapped` has a 5-hour limit card, and both limit cards show how fast you got there.** The new card counts how many of the 5-hour windows seen on this machine hit 100%. Each card then gives the fastest time from a window opening to 100% or, if none got there, how close the fullest one came and how long it took.
 
 ### Fixed
 
