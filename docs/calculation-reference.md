@@ -2122,7 +2122,7 @@ reports, which stops at that day's midnight, the last day is included.
 | Peak weekday | Calls by local day |
 | Peak hour | Local records with `count == 1`. An archived row standing for more calls is stamped with its last one, so it has no usable hour. The card prints the share covered |
 | Value vs plan | Claude records against `prorated_plan_cost`, both from the later of the first record and the first event with a known price |
-| Weekly limit | Distinct `week` reset times with a sample in range, and those where `hit_limit` |
+| 5-hour limit, weekly limit | Distinct `session` or `week` reset times with a sample in range, and those where `hit_limit`. The time runs from the window opening to the first sample at 100%, fastest window first; with no hit, to the peak of the fullest one. After a mid-window plan change it runs from the first sample on the new plan |
 
 A card with no data is omitted. An `account_events` row with no tier is skipped
 as silence unless its source is `backfill`, which declares a plan that ended.

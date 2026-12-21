@@ -194,8 +194,60 @@ def test_weekly_limit_counts_weeks_in_range():
         _sample(start + timedelta(days=8), 60, week2),
         _sample(start + timedelta(days=9), 99.6, week2),
     ]
-    assert wrapped.weekly_limit(samples, [], start, end) == wrapped.WeeklyLimit(hit=1, seen=2)
-    assert wrapped.weekly_limit([], [], start, end) is None
+    got = present(wrapped.limit_hits("week", samples, [], start, end))
+    assert (got.hit, got.seen) == (1, 2)
+    assert wrapped.limit_hits("week", [], [], start, end) is None
+
+
+def test_session_limit_counts_5_hour_windows_alone():
+    start = datetime(2026, 3, 1, tzinfo=UTC)
+    end = start + timedelta(days=30)
+    first, second = start + timedelta(hours=5), start + timedelta(hours=10)
+    samples = [
+        _sample(start + timedelta(hours=1), 30, first, "session"),
+        _sample(start + timedelta(hours=4), 100, first, "session"),
+        _sample(start + timedelta(hours=6), 80, second, "session"),
+        _sample(start + timedelta(hours=6), 100, start + timedelta(days=7)),
+    ]
+    got = present(wrapped.limit_hits("session", samples, [], start, end))
+    assert (got.hit, got.seen) == (1, 2)
+    assert wrapped.limit_hits("session", samples[3:], [], start, end) is None
+
+
+class TestLimitPace:
+    START = datetime(2026, 3, 1, tzinfo=UTC)
+
+    def _best(self, *readings, changes=()):
+        """The best pace over (window number, hours after it opened, percent) readings."""
+        samples = [
+            _sample(self.START + timedelta(hours=5 * n + h), pct,
+                    self.START + timedelta(hours=5 * (n + 1)), "session")
+            for n, h, pct in readings
+        ]
+        got = wrapped.limit_hits(
+            "session", samples, changes, self.START, self.START + timedelta(days=30))
+        return present(got).best
+
+    def test_the_fastest_hit_counts_from_the_window_opening(self):
+        # The plateau after 100% and the slower second window change nothing.
+        best = present(self._best((0, 1, 20), (0, 2, 99.6), (0, 3, 100), (1, 1, 10), (1, 4, 100)))
+        assert (best.pct, best.seconds) == (100, 2 * 3600)
+
+    def test_a_hit_beats_a_faster_near_miss(self):
+        best = present(self._best((0, 1, 99), (1, 4, 100)))
+        assert (best.pct, best.seconds) == (100, 4 * 3600)
+
+    def test_with_no_hit_the_fullest_window_is_the_closest(self):
+        best = present(self._best((0, 1, 50), (1, 1, 10), (1, 3, 80)))
+        assert (best.pct, best.seconds) == (80, 3 * 3600)
+
+    def test_a_plan_change_restarts_the_clock(self):
+        change = (self.START + timedelta(hours=2)).timestamp()
+        best = present(self._best((0, 1, 60), (0, 2, 0), (0, 4, 90), changes=[change]))
+        assert (best.pct, best.seconds) == (90, 2 * 3600)
+
+    def test_an_unused_window_has_no_pace(self):
+        assert self._best((0, 1, 0)) is None
 
 
 def _stats(**changes) -> wrapped.Stats:
@@ -208,8 +260,8 @@ def _stats(**changes) -> wrapped.Stats:
 
 @pytest.mark.parametrize(("changes", "name"), [
     ({}, "The Steady Producer"),
-    ({"limit": wrapped.WeeklyLimit(2, 8)}, "The Rate-Limit Regular"),
-    ({"limit": wrapped.WeeklyLimit(1, 1)}, "The Steady Producer"),
+    ({"limit": wrapped.LimitHits(2, 8)}, "The Rate-Limit Regular"),
+    ({"limit": wrapped.LimitHits(1, 1)}, "The Steady Producer"),
     ({"hours": {23: 35, 12: 65}}, "The Night Owl"),
     ({"hours": {6: 30, 12: 70}}, "The Early Bird"),
     ({"weekdays": {5: 40, 1: 60}}, "The Weekend Warrior"),
@@ -218,7 +270,7 @@ def _stats(**changes) -> wrapped.Stats:
     ({"projects": [wrapped.Ranked("a", 1, 1.0)], "n_projects": 1}, "The Steady Producer"),
     ({"projects": [wrapped.Ranked("a", 2, 0.2)], "n_projects": 20}, "The Project Hoarder"),
     # The earlier rule wins where two match.
-    ({"limit": wrapped.WeeklyLimit(4, 8), "hours": {23: 1}}, "The Rate-Limit Regular"),
+    ({"limit": wrapped.LimitHits(4, 8), "hours": {23: 1}}, "The Rate-Limit Regular"),
 ])
 def test_persona(changes, name):
     assert wrapped.persona(_stats(**changes)).name == name
@@ -290,7 +342,21 @@ class TestCommand:
         assert "Top models" in out
         assert "Value vs plan" not in out
         assert "Weekly limit" not in out
+        assert "5-hour limit" not in out
         assert "The hour covers" not in out
+
+    def test_each_limit_card_counts_its_own_window(self, run, monkeypatch):
+        at = datetime(2026, 1, 1, 12, tzinfo=UTC)
+        monkeypatch.setattr(ccr, "load_rate_limit_snapshots", lambda: [
+            _sample(at, 100, at + timedelta(hours=3), "session"),
+            _sample(at, 40, at + timedelta(days=3)),
+        ])
+        out = run([_rec(_at(1, 1))], "--year", "2026")
+        assert "Hit 100% in 1 of 1 5-hour windows seen here" in out
+        assert "Hit 100% in 0 of 1 weekly windows seen here" in out
+        assert out.index("5-hour limit") < out.index("Weekly limit")
+        assert "Fastest: 100% in 2h" in out
+        assert "Closest: 40% in 4d" in out
 
     def test_a_partial_hour_count_states_its_coverage(self, run):
         out = run([_rec(_at(1, 1)), _rec(_at(1, 1), count=3)], "--year", "2026")
