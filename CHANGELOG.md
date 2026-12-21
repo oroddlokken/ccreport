@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## 0.4.1 (2026-12-21)
+
 ### Added
 
 - **`ccreport wrapped --as <server>` shows only what that server is told.** It reads the server's `allow` and `exclude` lists from push.toml and folds every project the server gets unnamed into one `Other projects` row, so the spend still counts but neither the names nor how many projects there were appear. Pick the server by any unique part of its URL: `--as home` for a screenshot of your personal projects, `--as work` for the work ones.
