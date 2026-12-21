@@ -493,6 +493,23 @@ PRICING_HISTORY: list[dict[str, Any]] = [
             },
         },
     },
+    {
+        # Opus 5.6 and Sonnet 5.6 launched 2026-12-21 at their 5.5 prices, per
+        # platform.claude.com/docs/en/about-claude/pricing on that day.
+        # Opus 5.6 has no "fast" key: fast mode is listed at 2x ($8/$40) but is
+        # not yet offered on Anthropic's own platform.
+        "effective": "2026-12-21",
+        "models": {
+            "claude-opus-5-6": {
+                "input": 4e-06, "output": 20e-06,
+                "cache_create": 5e-06, "cache_read": 0.2e-06,
+            },
+            "claude-sonnet-5-6": {
+                "input": 2e-06, "output": 10e-06,
+                "cache_create": 2.5e-06, "cache_read": 0.1e-06,
+            },
+        },
+    },
 ]
 
 MODEL_ALIASES: dict[str, str] = {
