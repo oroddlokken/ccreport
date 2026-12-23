@@ -5,6 +5,7 @@
 ### Added
 
 - `ccreport merge --kind cwd_glob PATTERN TARGET` groups working directories by a shell-style pattern. For example, `ccreport merge --kind cwd_glob '/tmp/build-*' builds` groups temporary build directories under `builds`.
+- `ccreport wrapped --exclude PROJECT` folds matching projects into the `Other projects` row, so their names stay out of a screenshot while their spend still counts. It matches any part of the name, can be repeated, and combines with `--as`, `--hide-projects` and `-A`.
 - `ccu --help` prints the usage line and exits 0. It used to fail with exit code 2.
 
 ### Changed

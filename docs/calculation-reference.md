@@ -2160,6 +2160,8 @@ project that server gets unnamed (`push.names_project`, the predicate `redact`
 applies) into one `Other projects` row, along with pulled rows that carry no
 project. This happens before the projects are counted, so the persona and the
 project count see one project in place of the hidden ones; totals do not move.
+`--exclude PROJECT` folds into the same row every project whose name contains
+PROJECT, ignoring case. It repeats, and adds to what `--as` hides.
 
 The persona is the first match, in this order; the thresholds are constants in
 `wrapped.py`:
