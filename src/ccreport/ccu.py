@@ -45,7 +45,7 @@ _PACE_BANDS = (
 )
 _PACE_UNDER = "0;90"  # dim — underusing
 
-USAGE = "Usage: ccu [--force|-f] [--json]"
+USAGE = "Usage: ccu [--force|-f] [--json] [--help|-h]"
 
 
 # ---------------------------------------------------------------------------
@@ -377,13 +377,16 @@ def render(data: dict[str, Any], now: float, zone: str) -> list[str]:
 
 
 def _parse_args(argv: list[str]) -> tuple[bool, bool]:
-    """Returns (force, json_only). Exits 2 on anything else."""
+    """Returns (force, json_only). Exits 0 on --help and 2 on an unknown argument."""
     force = json_only = False
     for arg in argv:
         if arg in ("--force", "-f"):
             force = True
         elif arg == "--json":
             json_only = True
+        elif arg in ("--help", "-h"):
+            print(USAGE)
+            sys.exit(0)
         else:
             print(USAGE, file=sys.stderr)
             sys.exit(2)

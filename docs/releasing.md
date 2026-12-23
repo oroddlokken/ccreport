@@ -35,26 +35,42 @@ already landed on `main`.
 
 ## Homebrew formula
 
-`publish.yml` rewrites the `url` and `sha256` fields in `Formula/ccreport.rb` in the tap repo and
-pushes the commit, so a version bump needs no hand edit and a hand edit is overwritten by the next
-release.
+`scripts/homebrew-formula.rb.in` is the source of `Formula/ccreport.rb` in the tap repo. Edit the
+template, never the formula: each release writes the whole file again. A template change reaches
+brew users with the next release.
 
-The digest is taken from the wheel downloaded to a file rather than from a pipe. A release asset
-takes a moment to become downloadable, and until it is, GitHub serves a 404 body that digests to a
-real sha256; a formula carrying that digest fails every `brew install`. The job retries five times
-on `curl -f`'s exit code and then exits 1, which leaves the tap untouched. Rerunning the job fixes
-that, where a pushed wrong digest needs a hand edit to the formula.
+`publish.yml` runs two scripts:
 
-Hand edits cover structural changes only: a new runtime dependency, a changed entry point. Wait for
-user confirmation before making one, and say so when a CLI change requires it.
+1. `scripts/homebrew-bundle <tag>` builds `ccreport-homebrew-<version>.tar.gz` with the wheel and a
+   `requirements.txt` that contains the versions and hashes from `uv.lock`. It is published with the
+   GitHub Release.
+2. `scripts/update-homebrew <tag> <tap checkout>` downloads the bundle, checks what it contains and
+   writes the formula. It retries the download five times, and fails before it writes anything when
+   the download is missing or wrong. Rerunning the job fixes that.
 
-The formula installs the release wheel into its own virtualenv and puts `ccreport` and `ccu` on
-`PATH`. The status line and the hooks are not in it: they run out of a checkout.
+The formula installs every dependency in `install`, before Homebrew switches to the new version, so
+a failed download leaves the old version working. Do not move that to `post_install_steps`. It puts
+`ccreport` and `ccu` on `PATH`; `ccreport scripts` prints where the status line and hook wrappers are.
+
+Homebrew users get the dependency versions in `uv.lock`, so a security fix in a dependency reaches
+them only through a ccreport release. pip installs wheels only: before you update `uv.lock`, check
+that each runtime dependency has wheels for the formula's Python version on macOS and Linux.
+
+No workflow installs the formula. After you change the template, install it from a local tap on
+macOS (`brew tap-new --no-git local/ccreporttest`) and in a `homebrew/brew` container. The macOS
+check is required because Homebrew rewrites library paths only there. `RELEASE_BASE_URL` makes
+`update-homebrew` read the bundle from a `file://` directory. Ask the user first: a local install
+changes their brew.
 
 The tap is a separate repo, checked out at `~/git/homebrew-tap`. The `update-homebrew` job reads
 `HOMEBREW_TAP_TOKEN` from this repo's secrets — a PAT with `contents:write` on the tap. The publish
 job probes that write access ahead of the tag push, so a token that can only read the tap fails
 the release before anything is published.
+
+## Rerun a failed publish
+
+Use "Re-run failed jobs" on the publish run. The tag step accepts `vX.Y.Z` when it is already on the
+merge commit, and fails when it is on another commit.
 
 ## `just check-sdist` guards the tarball
 

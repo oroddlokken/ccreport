@@ -260,6 +260,14 @@ class TestMain:
         monkeypatch.setattr(ccu, "fetch_usage", lambda **_: pytest.fail("must not fetch"))
         assert ccu.main(["--json"]) == 7
 
+    @pytest.mark.parametrize("flag", ["--help", "-h"])
+    def test_help_prints_usage_and_exits_zero(self, flag, monkeypatch, capsys):
+        monkeypatch.setattr(ccu, "fetch_usage", lambda **_: pytest.fail("must not fetch"))
+        with pytest.raises(SystemExit) as e:
+            ccu.main([flag])
+        assert e.value.code == 0
+        assert ccu.USAGE in capsys.readouterr().out
+
     @pytest.mark.parametrize("flag", ["--nope", "-x", "extra"])
     def test_an_unknown_argument_exits_two(self, flag, capsys):
         with pytest.raises(SystemExit) as e:
