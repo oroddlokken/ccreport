@@ -22,6 +22,8 @@ jobs:
     env:
       # Same pin as ci.yml, for the same reason.
       PYRIGHT_PYTHON_FORCE_VERSION: "1.1.411"
+    outputs:
+      tag: ${{ steps.version.outputs.tag }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -75,17 +77,32 @@ jobs:
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
           echo "tag=v$VERSION" >> "$GITHUB_OUTPUT"
 
+      # A rerun after a later step failed finds the tag from the first run, so a
+      # tag on this commit is accepted. A tag on another commit means the
+      # version is taken.
       - name: Create and push git tag
         run: |
+          TAG="${{ steps.version.outputs.tag }}"
+          if git rev-parse -q --verify "refs/tags/$TAG" >/dev/null; then
+            if [ "$(git rev-parse "$TAG^{commit}")" != "$(git rev-parse HEAD)" ]; then
+              echo "$TAG already exists on another commit." >&2
+              exit 1
+            fi
+            echo "$TAG already exists on this commit."
+            exit 0
+          fi
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          git tag -a "${{ steps.version.outputs.tag }}" -m "Release ${{ steps.version.outputs.version }}"
-          git push origin "${{ steps.version.outputs.tag }}"
+          git tag -a "$TAG" -m "Release ${{ steps.version.outputs.version }}"
+          git push origin "$TAG"
 
       # hatch-vcs reads the version out of the tag pushed above, so this step
       # cannot move ahead of it.
       - name: Build sdist and wheel
         run: uv build
+
+      - name: Build Homebrew bundle
+        run: ./scripts/homebrew-bundle "${{ steps.version.outputs.tag }}"
 
       - name: Extract changelog entry
         id: changelog
@@ -167,39 +184,12 @@ jobs:
   update-homebrew:
     needs: publish
     runs-on: ubuntu-latest
+    env:
+      TAG: ${{ needs.publish.outputs.tag }}
     steps:
-      - name: Get version
-        id: meta
-        run: |
-          BRANCH="${{ github.head_ref }}"
-          VERSION="${BRANCH#release/v}"
-          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
-          echo "tag=v${VERSION}" >> "$GITHUB_OUTPUT"
-
-      - name: Download wheel and compute SHA256
-        id: sha
-        run: |
-          VERSION="${{ steps.meta.outputs.version }}"
-          TAG="${{ steps.meta.outputs.tag }}"
-          WHEEL="ccreport-${VERSION}-py3-none-any.whl"
-          URL="https://github.com/oroddlokken/ccreport/releases/download/${TAG}/${WHEEL}"
-          # The release asset takes a moment to become downloadable. GitHub's
-          # 404 body digests to a real sha256, so curl's exit code is what the
-          # loop turns on; a digest is never empty enough to retry on.
-          for i in 1 2 3 4 5; do
-            if curl -fsSL -o wheel.whl "$URL"; then break; fi
-            sleep 10
-          done
-          if [ ! -s wheel.whl ]; then
-            echo "$URL never became downloadable. Rerun this job." >&2
-            exit 1
-          fi
-          # An error page can arrive with a 200, and past this step the
-          # formula's sha256 is the only thing that would catch it.
-          unzip -tq wheel.whl
-          SHA256=$(shasum -a 256 wheel.whl | cut -d' ' -f1)
-          echo "sha256=$SHA256" >> "$GITHUB_OUTPUT"
-          echo "url=$URL" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.merge_commit_sha }}
 
       - name: Checkout homebrew-tap
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -208,11 +198,8 @@ jobs:
           token: ${{ secrets.HOMEBREW_TAP_TOKEN }}
           path: homebrew-tap
 
-      - name: Update formula
-        run: |
-          cd homebrew-tap
-          sed -i 's|url ".*"|url "${{ steps.sha.outputs.url }}"|' Formula/ccreport.rb
-          sed -i 's|sha256 ".*"|sha256 "${{ steps.sha.outputs.sha256 }}"|' Formula/ccreport.rb
+      - name: Write formula
+        run: ./scripts/update-homebrew "$TAG" homebrew-tap
 
       - name: Commit and push
         run: |
@@ -221,5 +208,5 @@ jobs:
           git config user.email "github-actions[bot]@users.noreply.github.com"
           git add Formula/ccreport.rb
           git diff --cached --quiet && echo "No changes to commit" && exit 0
-          git commit -m "Update ccreport to ${{ steps.meta.outputs.version }}"
+          git commit -m "Update ccreport to ${TAG#v}"
           git push

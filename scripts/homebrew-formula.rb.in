@@ -1,0 +1,32 @@
+class Ccreport < Formula
+  include Language::Python::Virtualenv
+
+  desc "Token usage and cost reporting for Claude Code, plus a quota dashboard"
+  homepage "https://github.com/oroddlokken/ccreport"
+  # Written by ccreport's scripts/update-homebrew at every release. Edit
+  # scripts/homebrew-formula.rb.in in the ccreport repository instead.
+  url "@URL@"
+  sha256 "@SHA256@"
+
+  depends_on "python@3.14"
+
+  # orjson's macOS wheel has no header room for the longer library ID that
+  # Homebrew writes, and the install fails on it. This keeps the @rpath ID.
+  preserve_rpath
+
+  def install
+    virtualenv_create(libexec, "python3.14", system_site_packages: false)
+    pip = ["python3.14", "-m", "pip", "--python=#{libexec}/bin/python", "install", "--no-deps", "--no-cache-dir"]
+    system(*pip, "--only-binary=:all:", "--require-hashes", "-r", "requirements.txt")
+    system(*pip, *Dir["ccreport-*.whl"])
+    bin.install_symlink libexec/"bin/ccreport", libexec/"bin/ccu"
+  end
+
+  test do
+    system bin/"ccreport", "--help"
+    system bin/"ccu", "--help"
+    # --help does not import every dependency, so these do.
+    system libexec/"bin/python", "-c",
+           "import ccreport.ccreport, ccreport.ccu, ccreport.server.factory, granian, orjson, rich, watchfiles"
+  end
+end

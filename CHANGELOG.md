@@ -5,10 +5,15 @@
 ### Added
 
 - `ccreport merge --kind cwd_glob PATTERN TARGET` groups working directories by a shell-style pattern. For example, `ccreport merge --kind cwd_glob '/tmp/build-*' builds` groups temporary build directories under `builds`.
+- `ccu --help` prints the usage line and exits 0. It used to fail with exit code 2.
 
 ### Changed
 
 - On the first run after upgrading, ccreport groups worktrees with their checkout and Claude Code scratchpads with their project when it can identify the original directory. It also updates records from purged logs that kept a working directory and have no stored remote. The server keeps the old project names until you run `ccreport server push --full` on each machine.
+
+### Fixed
+
+- **A failed download no longer breaks a Homebrew upgrade.** `brew upgrade` now installs the dependencies before it replaces the old version, so the old `ccreport` keeps working if the download fails. Homebrew installs also get the exact dependency versions ccreport was tested with.
 
 ## 0.4.1 (2026-12-21)
 
