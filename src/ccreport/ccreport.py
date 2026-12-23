@@ -3324,14 +3324,17 @@ def _wrapped_server(needle: str):
 
 def cmd_wrapped(args) -> None:
     """Print the recap. A range with no records is an answer, so it exits 0."""
-    now = datetime.now().astimezone()
-    hidden = None
-    if args.as_server is not None:
-        from ccreport import push
+    from ccreport import push
 
-        server = _wrapped_server(args.as_server)
+    now = datetime.now().astimezone()
+    server = _wrapped_server(args.as_server) if args.as_server is not None else None
+
+    def hidden(project: str | None) -> bool:
         # A record with no project was pushed redacted by another machine.
-        hidden = lambda p: p is None or not push.names_project(server, p)  # noqa: E731
+        if server is not None and (project is None or not push.names_project(server, project)):
+            return True
+        return any(name.lower() in (project or "").lower() for name in args.exclude)
+
     try:
         start, end = wrapped.default_range(
             now.date(), year=args.year,
@@ -3366,6 +3369,12 @@ def cmd_wrapped(args) -> None:
     if args.all and not remote.records:
         console.print("[dim]-A found nothing pulled from other machines. "
                       "`ccreport server pull` fetches it.[/dim]")
+    # A misspelled name would leave the project it meant printed above.
+    seen = {(r.project or "").lower() for r in [*local, *remote.records]}
+    for name in args.exclude:
+        if not any(name.lower() in project for project in seen):
+            console.print(Text(f"--exclude {name} matches no project in this range.",
+                               style="yellow"))
     _print_import_diagnostics(notes)
 
 
@@ -3576,6 +3585,9 @@ def main() -> None:
     pw.add_argument("--as", dest="as_server", metavar="SERVER",
                     help="Fold the projects this push.toml server gets unnamed into "
                          "'Other projects'. Any unique part of its URL")
+    pw.add_argument("--exclude", metavar="PROJECT", action="append", default=[],
+                    help="Fold projects matching this name (substring) into 'Other projects'; "
+                         "their spend still counts. Repeatable")
     pw.add_argument("--all", "-A", action="store_true",
                     help="Add what this account spent on its other machines, as last pulled")
 

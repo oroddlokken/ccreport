@@ -378,6 +378,33 @@ class TestCommand:
         assert "work" in office
         assert "mine" not in office
 
+    def test_exclude_folds_the_named_projects_and_keeps_their_spend(self, run):
+        remote = ccr.RemoteSpend(
+            [_rec(_at(1, 2), cost=30, project="Secret-api", model=ccr.REMOTE_MODEL, sid="")],
+            {"laptop"})
+        local = [_rec(_at(1, 1), cost=20, project="other-client"),
+                 _rec(_at(1, 1), cost=10, project="mine")]
+        out = run(local, "--year", "2026", "-A", "--exclude", "secret",
+                  "--exclude", "client", remote=remote)
+        assert "ecret" not in out
+        assert "client" not in out
+        assert "mine" in out
+        assert "Top projects, of 2" in out
+        assert "$60" in out
+        assert "matches no project" not in out
+
+    def test_exclude_adds_to_what_as_hides(self, run, tmp_path, monkeypatch):
+        _push_toml(tmp_path, monkeypatch)
+        records = [_rec(_at(1, 1), project=p) for p in ("work", "mine", "side")]
+        out = run(records, "--year", "2026", "--as", "office", "--exclude", "side")
+        assert "work" in out
+        assert "mine" not in out
+        assert "side" not in out
+
+    def test_an_exclude_that_matches_nothing_says_so(self, run):
+        out = run([_rec(_at(1, 1), project="secret")], "--year", "2026", "--exclude", "sercet")
+        assert "--exclude sercet matches no project" in out
+
     @pytest.mark.parametrize(("needle", "says"), [
         ("example", "matches more than one"), ("nowhere", "matches none")])
     def test_as_needs_exactly_one_server(self, run, tmp_path, monkeypatch, capsys, needle, says):
