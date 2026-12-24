@@ -5,7 +5,8 @@ from __future__ import annotations
 import calendar
 import json
 import re
-from datetime import UTC, date, datetime, timedelta
+import time as clock
+from datetime import UTC, date, datetime, time, timedelta
 
 import pytest
 import server_fixture as sf
@@ -27,22 +28,22 @@ def isolate_server_globals(monkeypatch):
     monkeypatch.setattr(exchange, "load_rates", lambda dates, prefetch=None: {})
 
 
-def _ts(days_ago: int, hour: int) -> float:
-    return (NOW - timedelta(days=days_ago)).replace(
-        hour=hour, minute=0, second=0, microsecond=0,
-    ).timestamp()
+def _local(day: date, hour: int) -> datetime:
+    """One hour of a local day, with the UTC offset that hour has."""
+    return datetime.combine(day, time(hour)).astimezone()
 
 
-def _offset() -> int:
-    offset = NOW.utcoffset()
+def _offset(when: datetime) -> int:
+    offset = when.utcoffset()
     return int(offset.total_seconds()) if offset else 0
 
 
 def _rec(days_ago, hour, account, project, model):
+    when = _local(NOW.date() - timedelta(days=days_ago), hour)
     return sf.record(
         mid=f"m{days_ago}{hour}{account}{project}{model}",
         dk=f"d{days_ago}{hour}{account}{project}{model}",
-        ts=_ts(days_ago, hour), project=project, model=model, utc_offset=_offset(),
+        ts=when.timestamp(), project=project, model=model, utc_offset=_offset(when),
         account_uuid=account, account_label=f"{account}@example.net",
     )
 
@@ -237,9 +238,10 @@ class TestCharts:
             "claude-opus-4-7", "claude-opus-4-8", "claude-sonnet-5",
         ]
         assert len(models) > dashboard.TRACE_LIMIT
+        noon = _local(NOW.date() - timedelta(days=1), 12)
         records = [
-            sf.record(mid=f"m{n}", dk=f"d{n}", ts=_ts(1, 12), project="p",
-                      model=model, utc_offset=_offset(),
+            sf.record(mid=f"m{n}", dk=f"d{n}", ts=noon.timestamp(), project="p",
+                      model=model, utc_offset=_offset(noon),
                       account_uuid="work", account_label="work@example.net")
             for n, model in enumerate(models)
         ]
@@ -264,6 +266,32 @@ class TestTheDayPage:
         charts = {c["key"]: c for c in _charts(client.get(f"/day/{TODAY}").text)}
         calls = charts["calls"]["traces"][0]["values"]
         assert [hour for hour, value in enumerate(calls) if value] == [9, 14, 20]
+
+    @pytest.mark.parametrize("zone", ["Europe/Oslo", "UTC"])
+    @pytest.mark.parametrize("day", ["2026-10-25", "2027-03-28", "2026-06-17"])
+    def test_a_clock_change_moves_no_hour(self, tmp_path, monkeypatch, zone, day):
+        """The two days Oslo changes its clocks on, and one it does not."""
+        monkeypatch.setenv("TZ", zone)
+        clock.tzset()
+        try:
+            hours = [0, 1, 4, 9, 14, 23]
+            whens = [_local(date.fromisoformat(day), hour) for hour in hours]
+            app = create_app(sf.config(tmp_path))
+            client = TestClient(app)
+            records = [
+                sf.record(mid=f"m{when.hour}", dk=f"d{when.hour}", ts=when.timestamp(),
+                          utc_offset=_offset(when))
+                for when in whens
+            ]
+            resp = client.post("/v1/ingest", json=sf.batch(records),
+                               headers=sf.auth(sf.mint_for(app, "neo", "neo")))
+            assert all(f["status"] == "accepted" for f in resp.json()["files"]), resp.json()
+            charts = {c["key"]: c for c in _charts(client.get(f"/day/{day}").text)}
+            calls = charts["calls"]["traces"][0]["values"]
+        finally:
+            monkeypatch.undo()
+            clock.tzset()
+        assert [hour for hour, value in enumerate(calls) if value] == hours
 
     def test_a_day_with_nothing_in_it_still_draws_its_axis(self, client):
         charts = _charts(client.get("/day/2000-01-01").text)

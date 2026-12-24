@@ -434,12 +434,16 @@ def _day_position(axis: list[str]):
     return lambda item: index.get(item.record.day_key())
 
 
-def _hour_position(midnight: datetime):
-    """Where a record lands on one day's 24 hours, in this server's clock."""
+def _hour_position(day: str):
+    """The hour a record has on one day of this server's clock, or None on another day.
+
+    Read off the clock and not counted from midnight: a day that daylight saving
+    starts or ends on has 23 or 25 hours, so after the change the count is an hour
+    off. The hour that occurs twice in autumn is one column.
+    """
     def position(item: reports.MergedRecord) -> int | None:
-        elapsed = item.record.timestamp.astimezone() - midnight
-        hour = int(elapsed.total_seconds() // 3600)
-        return hour if 0 <= hour < 24 else None
+        local = item.record.timestamp.astimezone()
+        return local.hour if local.date().isoformat() == day else None
     return position
 
 
@@ -810,7 +814,7 @@ def build(conn, days: int, now: datetime | None = None,
         start, end, day_axis = period_span(scope.dimension, scope.key)
         merged = _visible(_period_records(conn, start, end, set(day_axis), hourly), hide_redacted)
         axis = _hour_axis(scope.key) if hourly else day_axis
-        position_of = _hour_position(start) if hourly else _day_position(axis)
+        position_of = _hour_position(day_axis[0]) if hourly else _day_position(axis)
     else:
         if days == ALL_TIME:
             start, end = all_time_bounds(db.oldest_record_ts(conn), now)
