@@ -861,8 +861,9 @@ cur_session_id      = .session_id
 **Context window:**
 
 ```
-used_tokens = total_in_tokens > 0 ? total_in_tokens : round(ctx_size * used / 100)
-usable      = USABLE_CTX ? ctx_size - 33_000 : ctx_size
+window      = the auto-compact window, see below
+used_tokens = total_in_tokens > 0 ? total_in_tokens : round(window * used / 100)
+usable      = USABLE_CTX ? window - 33_000 : window
 used_k      = ceil(used_tokens / 1000)
 total_k     = ceil(usable / 1000)          # rendered as "1M" once >= 1000
 ctx_pct     = min(100, ceil(used_tokens * 100 / usable))
@@ -875,9 +876,30 @@ reports (`input + cache_creation + cache_read`), so `used` is only a fallback fo
 the two states where the field reads 0: before the first API response, and after
 `/compact` until the next call. With neither available, both figures are hidden.
 
-The 33k is `AUTOCOMPACT_BUFFER`, an estimate — Claude Code publishes no
-auto-compact threshold in the statusline payload or its docs. It is applied flat,
-so a 1M window reads as 967k. Verify against `/context` before trusting it.
+The payload has no field for the auto-compact window: `context_window_size` is
+the model's full context whatever is configured. `_configured_window` reads the
+setting on slow renders: `CLAUDE_CODE_AUTO_COMPACT_WINDOW`, then the local,
+project and user settings files, where `modelSettings[model].autoCompactWindow`
+beats the top-level `autoCompactWindow` in the same file.
+
+`_compact_window` checks that value on every render. Since Claude Code 2.1.336
+`used_percentage` is `total_input_tokens` over the auto-compact window, so the
+first of these that agrees with it within 1 point is used:
+
+1. the configured window
+2. 400k, the default for models with a native 1M context
+3. `ctx_size`, which is what auto-compact off and older versions report against
+4. the roundest size the percentage allows, for a window set by `--autocompact`
+   or by managed settings
+
+Every window is capped at `ctx_size`. With no reading to compare, the first in the
+list is used.
+
+The 33k is `AUTOCOMPACT_BUFFER`. Claude Code documents no such number, but its
+examples (400k compacts near 367k, 1M near 967k) and logged compactions agree: a
+session with an 850k window compacted at 817,681 input tokens. A large tool result
+can push a session past the limit before it compacts. Idle compaction, which runs
+before the prompt cache expires, happens well below it.
 
 **Cumulative cache hit rate** (from the `cache_stats` table, §5.4):
 

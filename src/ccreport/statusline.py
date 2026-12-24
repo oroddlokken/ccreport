@@ -44,8 +44,8 @@ Toggle sections via environment variables (1=enabled, 0=disabled):
     CLAUDE_STATUSLINE_EFFORT                — reasoning effort level, as Extra; folded
                                               into MODEL_BANNER when that is on
     CLAUDE_STATUSLINE_THINKING              — nothink marker when thinking is off
-  CLAUDE_STATUSLINE_USABLE_CTX               — base ctx% on the usable window (nominal
-                                               minus the ~33k auto-compact reserve)
+  CLAUDE_STATUSLINE_USABLE_CTX               — base ctx% on where auto-compact starts
+                                               (its window minus the ~33k reserve)
   CLAUDE_STATUSLINE_CTX_GREEN                — ctx% green below the 50% yellow threshold
                                                instead of dim grey (default 0)
   CLAUDE_STATUSLINE_USER                    — email address of the signed-in account (default 0)
@@ -113,6 +113,7 @@ from typing import TYPE_CHECKING, NamedTuple
 
 if TYPE_CHECKING:
     import subprocess
+    from collections.abc import Iterator
 
     from ccreport.cache_db import RateLimitSample
 
@@ -1379,6 +1380,24 @@ def _render_dir(cwd: str, toplevel: str) -> str:
     return _c("0;34", os.path.basename(cwd))
 
 
+def _claude_settings(cwd: str, toplevel: str) -> Iterator[dict]:
+    """Each readable Claude settings file, highest precedence first: local, project, user."""
+    files: list[Path] = []
+    root = Path(toplevel) if toplevel else (Path(cwd) if cwd else None)
+    if root:
+        files.append(root / ".claude" / "settings.local.json")
+        files.append(root / ".claude" / "settings.json")
+    files.append(Path.home() / ".claude" / "settings.json")
+    for path in files:
+        try:
+            with open(path, encoding="utf-8") as f:
+                data = json.load(f)
+        except (OSError, ValueError):
+            continue
+        if isinstance(data, dict):
+            yield data
+
+
 def _render_sandbox(cwd: str, toplevel: str) -> str:
     """Show sbx/!sbx from merged Claude settings.
 
@@ -1391,18 +1410,7 @@ def _render_sandbox(cwd: str, toplevel: str) -> str:
     """
     if not _on("SANDBOX"):
         return ""
-    files: list[Path] = []
-    root = Path(toplevel) if toplevel else (Path(cwd) if cwd else None)
-    if root:
-        files.append(root / ".claude" / "settings.local.json")
-        files.append(root / ".claude" / "settings.json")
-    files.append(Path.home() / ".claude" / "settings.json")
-    for path in files:
-        try:
-            with open(path) as f:
-                data = json.load(f)
-        except (OSError, json.JSONDecodeError):
-            continue
+    for data in _claude_settings(cwd, toplevel):
         sb = data.get("sandbox")
         if isinstance(sb, dict) and "enabled" in sb:
             return _c("0;32", "sbx") if sb["enabled"] else f"{SUBDUED}!sbx{RST}"
@@ -1487,44 +1495,130 @@ def _render_dogcat(dcat_data: dict) -> str:
     return f"dc[{parts}]"
 
 
-# Tokens reserved by Claude Code before auto-compact. Estimate, not documented
-# anywhere: calibrated against a 200k window and applied flat, so a 1M window
-# reads as 967k. Verify against /context before trusting it at 1M.
+# How far below the auto-compact window Claude Code compacts. Not documented as a
+# number: the docs' two examples (400k compacts near 367k, 1M near 967k) and the
+# preTokens logged by real compactions at 400k and 850k windows both put it here.
 AUTOCOMPACT_BUFFER = 33_000
 
-
-def _usable_ctx(ctx_size: int) -> int:
-    """Window the session can actually fill, minus the auto-compact reserve."""
-    if _on("USABLE_CTX") and ctx_size > AUTOCOMPACT_BUFFER:
-        return ctx_size - AUTOCOMPACT_BUFFER
-    return ctx_size
+# The window Claude Code picks for a model with a native 1M context when none is
+# configured, or when the setting is "auto".
+AUTO_COMPACT_DEFAULT = 400_000
 
 
-def _used_tokens(used: str, ctx_size: int, total_in: int) -> int | None:
+def _parse_window(value: object) -> int:
+    """Tokens from an auto-compact window setting. 0 for "auto" or anything unusable."""
+    if isinstance(value, bool) or not isinstance(value, (int, str)):
+        return 0
+    m = re.fullmatch(r"(\d+(?:\.\d+)?)([km]?)", str(value).strip().lower())
+    if not m:
+        return 0
+    tokens = int(float(m[1]) * {"": 1, "k": 1_000, "m": 1_000_000}[m[2]])
+    return tokens if tokens >= 100_000 else 0
+
+
+def _is_model_key(key: str, model_id: str) -> bool:
+    """Whether a modelSettings key names *model_id*.
+
+    A canonical key also covers the dated, [1m], Bedrock and Vertex spellings,
+    but "claude-opus-5" must not match claude-opus-5-6.
+    """
+    name = re.escape(key.removesuffix("[1m]"))
+    return bool(key) and bool(
+        re.search(rf"(?:^|[./]){name}(?:$|\[|@|-v\d|-\d{{8}})", model_id)
+    )
+
+
+def _configured_window(model_id: str, cwd: str, toplevel: str) -> int:
+    """The auto-compact window the user configured, or 0 when none is.
+
+    CLAUDE_CODE_AUTO_COMPACT_WINDOW beats the settings files, and within one
+    file the model's own entry beats the top-level key. "auto" is an answer too:
+    it ends the search, so a lower-precedence file cannot override it.
+
+    The --autocompact flag and managed settings are not visible here;
+    _compact_window notices when the reading disagrees with this value.
+    """
+    env = _parse_window(os.environ.get("CLAUDE_CODE_AUTO_COMPACT_WINDOW", ""))
+    if env:
+        return env
+    for data in _claude_settings(cwd, toplevel):
+        models = data.get("modelSettings")
+        for key, entry in models.items() if isinstance(models, dict) else ():
+            if (
+                isinstance(entry, dict)
+                and "autoCompactWindow" in entry
+                and _is_model_key(key, model_id)
+            ):
+                return _parse_window(entry["autoCompactWindow"])
+        if "autoCompactWindow" in data:
+            return _parse_window(data["autoCompactWindow"])
+    return 0
+
+
+def _compact_window(configured: int, ctx_size: int, used: str, total_in: int) -> int:
+    """The auto-compact window this session is running under.
+
+    Stdin carries no such field, but since Claude Code 2.1.336 used_percentage is
+    total_input_tokens over that window, which tells the candidates apart: the
+    configured window, the default, and the model's full context (auto-compact
+    off, or an older Claude Code). When none fits, as with --autocompact 500k,
+    the window is worked out from the reading. The percentage is a whole number,
+    so that leaves a range, and the roundest size in it is used: the raw quotient
+    would change on every render.
+    """
+    if ctx_size <= 0:
+        return 0
+    known = [min(w, ctx_size) for w in (configured, AUTO_COMPACT_DEFAULT, ctx_size) if w > 0]
+    pct = float(used) if used else 0.0
+    if total_in <= 0 or pct <= 0:
+        return known[0]
+
+    def fits(window: int) -> bool:
+        return abs(min(100.0, total_in * 100 / window) - pct) < 1
+
+    for window in known:
+        if fits(window):
+            return window
+    estimate = min(ctx_size, round(total_in * 100 / pct))
+    for step in (100_000, 50_000, 10_000):
+        window = round(estimate / step) * step
+        if 0 < window <= ctx_size and fits(window):
+            return window
+    return estimate
+
+
+def _usable_ctx(window: int) -> int:
+    """Tokens the session can fill before auto-compact normally starts."""
+    if _on("USABLE_CTX") and window > AUTOCOMPACT_BUFFER:
+        return window - AUTOCOMPACT_BUFFER
+    return window
+
+
+def _used_tokens(used: str, window: int, total_in: int) -> int | None:
     """Input tokens in context, exact where possible. None when unknown.
 
     total_input_tokens is the sum of the three current_usage input fields, the
     same input-only basis used_percentage reports, so preferring it costs nothing
-    and avoids reconstructing tokens from an integer percentage — 1% is 10k
-    tokens on a 1M window. It reads 0 before the first API response and again
+    and avoids reconstructing tokens from an integer percentage — 1% is 8.5k
+    tokens on an 850k window. It reads 0 before the first API response and again
     after /compact until the next call, which is where used_percentage fills in.
     """
     if total_in > 0:
         return total_in
-    if used and ctx_size > 0:
-        return round(ctx_size * float(used) / 100)
+    if used and window > 0:
+        return round(window * float(used) / 100)
     return None
 
 
-def _render_ctx_pct(used_tokens: int | None, ctx_size: int, label: bool) -> str:
+def _render_ctx_pct(used_tokens: int | None, window: int, label: bool) -> str:
     """Context fill.
 
     Labelled "ctx:5%" only where it has no token counts to sit behind — glued
-    to them as "47k/967k:5%", the counts are the label.
+    to them as "47k/817k:6%", the counts are the label.
     """
-    if used_tokens is None or ctx_size <= 0:
+    if used_tokens is None or window <= 0:
         return ""
-    used_int = min(100, math.ceil(used_tokens * 100 / _usable_ctx(ctx_size)))
+    used_int = min(100, math.ceil(used_tokens * 100 / _usable_ctx(window)))
     low = "32" if _on("CTX_GREEN", default=False) else "90"
     col = "31" if used_int >= 70 else "33" if used_int >= 50 else low
     lead = "\033[0;90mctx:" if label else "\033[0;90m:"
@@ -2290,7 +2384,7 @@ def _render_session(
     effort: str,
     thinking_off: bool,
     used_tokens: int | None,
-    ctx_size: int,
+    window: int,
     cum_fresh: int,
     cum_create: int,
     cum_read: int,
@@ -2336,9 +2430,9 @@ def _render_session(
             parts.append(f"{SUBDUED}CH:{ch}%{RST}")
 
     # Context window token counts (structural)
-    if used_tokens is not None and ctx_size > 0:
+    if used_tokens is not None and window > 0:
         used_k = (used_tokens + 999) // 1000
-        total_k = (_usable_ctx(ctx_size) + 999) // 1000
+        total_k = (_usable_ctx(window) + 999) // 1000
         # 1000/1000 renders "1M", 1500/1000 renders "1.5M" — a truncating //
         # turned a 1.5M window into 1M.
         total_str = f"{total_k / 1000:g}M" if total_k >= 1000 else f"{total_k}k"
@@ -2607,10 +2701,11 @@ class _Fetched(NamedTuple):
     sessions: str          # rendered badge — a tail of ~/.claude/history.jsonl
     account: str           # rendered segment — the newest account_events row
     update: str            # rendered segment — the stored update check, plus its respawn
+    compact_window: int    # configured auto-compact window, 0 when none is
 
 # Cache-file layout guard: bump when _Fetched gains, loses or retypes a field,
 # so a render never rebuilds a NamedTuple from a stale shape.
-_FAST_CACHE_SCHEMA = 9
+_FAST_CACHE_SCHEMA = 10
 
 
 def _session_state_path(session_id: str, suffix: str = "") -> Path:
@@ -2709,6 +2804,7 @@ def _load_fetched(session_id: str, cwd: str, now: float) -> tuple[_Fetched, floa
             sessions=f["sessions"],
             account=f["account"],
             update=f["update"],
+            compact_window=f["compact_window"],
         ), ts
     except Exception:  # noqa: BLE001
         return None
@@ -2745,6 +2841,7 @@ def _save_fetched(session_id: str, cwd: str, ts: float, fetched: _Fetched) -> No
                 "sessions": fetched.sessions,
                 "account": fetched.account,
                 "update": fetched.update,
+                "compact_window": fetched.compact_window,
             },
         }
         tmp.write_text(json.dumps(payload), encoding="utf-8")
@@ -2908,6 +3005,9 @@ def _fetch_all(
         cums=cums,
         total_in=inp.total_in,
         sandbox=_render_sandbox(inp.cwd, git.toplevel),
+        compact_window=_configured_window(
+            str((data.get("model") or {}).get("id") or ""), inp.cwd, git.toplevel,
+        ),
         sessions=sessions_str,
         account=account_str,
         update=update_str,
@@ -3012,14 +3112,15 @@ def main() -> None:
         _render_changes(inp.lines_added, inp.lines_removed),
     ]
     chat_cost = str(fetched.chat_cost) if fetched.chat_cost > 0 else ""
-    used_tokens = _used_tokens(inp.used, inp.ctx_size, inp.total_in)
+    window = _compact_window(fetched.compact_window, inp.ctx_size, inp.used, inp.total_in)
+    used_tokens = _used_tokens(inp.used, window, inp.total_in)
     session = _render_session(
-        inp.model, inp.effort, inp.thinking_off, used_tokens, inp.ctx_size,
+        inp.model, inp.effort, inp.thinking_off, used_tokens, window,
         cum_fresh, cum_create, cum_read, chat_cost, fetched.last_rate,
     )
     # ctx% glues onto the token counts it summarizes; stays independent of
     # SESSION, and with SESSION off there are no counts, so it carries a label
-    ctx_pct = _render_ctx_pct(used_tokens, inp.ctx_size, label=not session)
+    ctx_pct = _render_ctx_pct(used_tokens, window, label=not session)
     session = f"{session}{ctx_pct}"
     battery_str = _render_battery(fetched.battery)
     # The scoped segment's "current" mode compares against the session model and

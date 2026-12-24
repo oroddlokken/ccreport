@@ -143,6 +143,121 @@ class TestWindowSize:
         assert out.endswith(f"/{expected}\033[0m")
 
 
+class TestCompactWindow:
+    """Which auto-compact window the session is measured against."""
+
+    @pytest.mark.parametrize(
+        ("configured", "used", "total_in", "expected"),
+        [
+            (850_000, "8", 69_198, 850_000),  # as captured from Claude Code 2.1.358
+            (850_000, "69", 69_198, 100_000),  # the same, under --autocompact 100k
+            (0, "17", 69_198, 400_000),  # nothing configured: the default
+            (0, "7", 69_198, 1_000_000),  # auto-compact off
+            (850_000, "74", 741_000, 1_000_000),  # before 2.1.336: % of the context
+            (0, "14", 69_198, 500_000),  # --autocompact 500k
+            (0, "100", 450_000, 400_000),  # past the window, reading capped
+            (850_000, "", 0, 850_000),  # no reading yet
+            (0, "", 0, 400_000),
+        ],
+    )
+    def test_the_reading_picks_the_window(self, configured, used, total_in, expected):
+        assert sl._compact_window(configured, 1_000_000, used, total_in) == expected
+
+    def test_never_wider_than_the_model(self):
+        assert sl._compact_window(850_000, 200_000, "", 0) == 200_000
+        assert sl._compact_window(0, 200_000, "50", 100_000) == 200_000
+
+    def test_no_context_size_is_no_window(self):
+        assert sl._compact_window(850_000, 0, "8", 69_198) == 0
+
+    def test_the_limit_is_where_compaction_starts(self):
+        window = sl._compact_window(850_000, 1_000_000, "87", 741_000)
+        out = sl._render_session("", "", False, 741_000, window, 0, 0, 0, "")
+        out += sl._render_ctx_pct(741_000, window, label=False)
+        assert re.sub(r"\x1b\[[0-9;]*m", "", out) == "741k/817k:91%"
+
+    def test_the_percentage_fallback_uses_the_window(self):
+        assert sl._used_tokens("10", 850_000, 0) == 85_000
+
+
+class TestConfiguredWindow:
+    MODEL = "claude-opus-5-6"
+
+    @pytest.fixture
+    def write(self, tmp_path, monkeypatch):
+        home, repo = tmp_path / "home", tmp_path / "repo"
+        monkeypatch.setattr(sl.Path, "home", lambda: home)
+
+        def _write(where, name, data):
+            path = {"home": home, "repo": repo}[where] / ".claude" / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(json.dumps(data))
+
+        return _write
+
+    def _read(self, tmp_path, model=MODEL):
+        return sl._configured_window(model, "", str(tmp_path / "repo"))
+
+    @staticmethod
+    def _per_model(value, key=MODEL):
+        return {"modelSettings": {key: {"autoCompactWindow": value}}}
+
+    def test_nothing_configured(self, tmp_path, write):
+        assert self._read(tmp_path) == 0
+
+    def test_the_model_entry_beats_the_top_level_key(self, tmp_path, write):
+        write("home", "settings.json", {"autoCompactWindow": 200_000, **self._per_model(850_000)})
+        assert self._read(tmp_path) == 850_000
+        assert self._read(tmp_path, "claude-sonnet-5-6") == 200_000
+
+    def test_local_beats_project_beats_user(self, tmp_path, write):
+        write("home", "settings.json", self._per_model(850_000))
+        write("repo", "settings.json", {"autoCompactWindow": 500_000})
+        assert self._read(tmp_path) == 500_000
+        write("repo", "settings.local.json", {"autoCompactWindow": 300_000})
+        assert self._read(tmp_path) == 300_000
+
+    def test_auto_ends_the_search(self, tmp_path, write):
+        write("home", "settings.json", {"autoCompactWindow": 850_000})
+        write("repo", "settings.json", self._per_model("auto"))
+        assert self._read(tmp_path) == 0
+
+    def test_the_environment_wins(self, tmp_path, write, monkeypatch):
+        write("home", "settings.json", self._per_model(850_000))
+        monkeypatch.setenv("CLAUDE_CODE_AUTO_COMPACT_WINDOW", "500k")
+        assert self._read(tmp_path) == 500_000
+
+    @pytest.mark.parametrize("data", [[], {"modelSettings": []}, {"modelSettings": {MODEL: 1}}])
+    def test_an_unexpected_shape_is_not_configured(self, tmp_path, write, data):
+        write("home", "settings.json", data)
+        assert self._read(tmp_path) == 0
+
+    @pytest.mark.parametrize(
+        ("key", "model_id", "expected"),
+        [
+            ("claude-opus-5-6", "claude-opus-5-6[1m]", True),
+            ("claude-opus-5-6[1m]", "claude-opus-5-6", True),
+            ("claude-opus-5-6", "claude-opus-5-6-20261101", True),
+            ("claude-opus-5-6", "us.anthropic.claude-opus-5-6-v1:0", True),
+            ("claude-opus-5-6", "claude-opus-5-6@20261101", True),
+            ("claude-opus-5", "claude-opus-5-6", False),
+            ("", "claude-opus-5-6", False),
+        ],
+    )
+    def test_model_key_spellings(self, key, model_id, expected):
+        assert sl._is_model_key(key, model_id) is expected
+
+    @pytest.mark.parametrize(
+        ("value", "expected"),
+        [
+            (850_000, 850_000), ("200000", 200_000), ("500k", 500_000), ("1M", 1_000_000),
+            ("auto", 0), (200, 0), (True, 0), (None, 0), ("", 0),
+        ],
+    )
+    def test_window_formats(self, value, expected):
+        assert sl._parse_window(value) == expected
+
+
 class TestCtxPct:
     def test_glued_form_carries_no_label(self):
         assert (
@@ -2101,6 +2216,7 @@ class TestFastCache:
             "sessions": "+2sess",
             "account": "me@work.example (Work AS)",
             "update": "",
+            "compact_window": 850_000,
         }
         return sl._Fetched(**{**base, **overrides})
 
@@ -2258,6 +2374,7 @@ class TestCatchUpCacheStats:
             sessions="",
             account="",
             update="",
+            compact_window=0,
         )
 
     def test_unchanged_total_in_touches_nothing(self, monkeypatch):

@@ -6,6 +6,7 @@
 
 - **The server's day page shows work in the right hours on days the clocks change.** After the change, everything on the page was one hour off.
 - **The server's date ranges start and end at midnight after the clocks change.** For as long after the change as the range is long, the first day started an hour too early or too late, so an hour of work was left out or counted too much.
+- **The status line's context limit follows your auto-compact window.** It used to assume compaction near 967k on every 1M model. With an 850k window it now shows 817k, which is about where Claude Code compacts, and with nothing configured it shows 367k. It also picks up `CLAUDE_CODE_AUTO_COMPACT_WINDOW` and `--autocompact`.
 
 ## 0.4.2 (2026-12-24)
 
