@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- **The server's day page shows work in the right hours on days the clocks change.** After the change, everything on the page was one hour off.
+
 ## 0.4.2 (2026-12-24)
 
 ### Added
