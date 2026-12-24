@@ -134,7 +134,7 @@ Detailed calculations: `docs/calculation-reference.md`. Read on demand.
 - Renders within 15 s (`FAST_TTL_S`) reuse the previous render's fetch results —
   git, battery, dsp, dcat, usage row, cost summary, session cost and the model
   families that session logged, and the rendered sandbox, sessions, account and
-  update segments — from a per-session file
+  update segments, and the configured auto-compact window — from a per-session file
   (`_Fetched`, guarded by `_FAST_CACHE_SCHEMA`). Native S/W, clock, ctx% and
   countdowns stay live from stdin. The only bookkeeping the fast path keeps is
   cache-stats accumulation, keyed on `total_in` changing; account capture and

@@ -494,7 +494,7 @@ class TestStatusLineSegment:
         fetched = sl._Fetched(
             git=sl.GitInfo("", "", "", "", 0, 0), battery={}, dsp=False, dcat={},
             usage={}, chat_cost=0.0, chat_families=[], last_rate=42.5, cums=(0, 0, 0),
-            total_in=0, sandbox="", sessions="", account="", update="",
+            total_in=0, sandbox="", sessions="", account="", update="", compact_window=0,
         )
         sl._save_fetched("sid-1", "/cwd", 1000.0, fetched)
         loaded = sl._load_fetched("sid-1", "/cwd", 1005.0)
