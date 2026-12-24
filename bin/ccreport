@@ -19,7 +19,7 @@ SRC="$REPO/src"
 BOOT='import sys; sys.path.insert(0, sys.argv.pop(1)); sys.argv[0] = "ccreport"; from ccreport import ccreport; ccreport.main()'
 
 # The project venv, not `uv run`: the resolver costs ~40 ms on every invocation
-# and answers with this same interpreter. ccreport needs orjson and rich, so
+# and answers with this same interpreter. ccreport needs meteorjson and rich, so
 # unlike the status line it cannot fall back to a bare python3 — a machine
 # without the venv gets one built here, once.
 PY="$REPO/.venv/bin/python"

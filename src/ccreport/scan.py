@@ -18,7 +18,7 @@ from itertools import batched
 from pathlib import Path
 from typing import NamedTuple
 
-import orjson
+import meteorjson as orjson
 
 from ccreport import codex_scan, project_identity, sources
 from ccreport.aggregate import TokenCounts, UsageRecord

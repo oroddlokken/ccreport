@@ -16,6 +16,10 @@
 
 - **A failed download no longer breaks a Homebrew upgrade.** `brew upgrade` now installs the dependencies before it replaces the old version, so the old `ccreport` keeps working if the download fails. Homebrew installs also get the exact dependency versions ccreport was tested with.
 
+### Security
+
+- **ccreport no longer uses orjson, which has four unpatched vulnerabilities.** It now reads session logs with meteorjson, a fork of orjson with all four fixed.
+
 ## 0.4.1 (2026-12-21)
 
 ### Added

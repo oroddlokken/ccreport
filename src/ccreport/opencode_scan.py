@@ -15,7 +15,7 @@ from collections import defaultdict
 from datetime import UTC, datetime
 from pathlib import Path
 
-import orjson
+import meteorjson as orjson
 
 from ccreport.aggregate import TokenCounts, UsageRecord
 from ccreport.sources import SourceUnit

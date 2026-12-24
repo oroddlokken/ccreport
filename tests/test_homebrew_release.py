@@ -101,7 +101,7 @@ def test_bundle_has_wheel_and_hashed_requirements(tmp_path: Path) -> None:
         assert member is not None
         requirements = member.read().decode()
     pinned = [line for line in requirements.splitlines() if "==" in line]
-    assert any(line.startswith("orjson==") for line in pinned)
+    assert any(line.startswith("meteorjson==") for line in pinned)
     assert not any(line.startswith(("ccreport", "pytest")) for line in pinned)
     # pip's hash-checking mode refuses a requirement without one.
     assert all(line.endswith("\\") for line in pinned)
