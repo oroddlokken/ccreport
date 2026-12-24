@@ -10,7 +10,7 @@ class Ccreport < Formula
 
   depends_on "python@3.14"
 
-  # orjson's macOS wheel has no header room for the longer library ID that
+  # meteorjson's macOS wheel has no header room for the longer library ID that
   # Homebrew writes, and the install fails on it. This keeps the @rpath ID.
   preserve_rpath
 
@@ -27,6 +27,6 @@ class Ccreport < Formula
     system bin/"ccu", "--help"
     # --help does not import every dependency, so these do.
     system libexec/"bin/python", "-c",
-           "import ccreport.ccreport, ccreport.ccu, ccreport.server.factory, granian, orjson, rich, watchfiles"
+           "import ccreport.ccreport, ccreport.ccu, ccreport.server.factory, granian, meteorjson, rich, watchfiles"
   end
 end

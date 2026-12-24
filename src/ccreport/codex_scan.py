@@ -13,7 +13,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-import orjson
+import meteorjson as orjson
 
 from ccreport.aggregate import TokenCounts, UsageRecord
 from ccreport.sources import SourceImportWarning
