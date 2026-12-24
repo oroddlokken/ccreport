@@ -19,6 +19,7 @@ seeded_*
 *.db-wal
 export/
 .claude-cache/
+CLAUDE.local.md
 .playwright-mcp
 dist/
 src/ccreport/_version.py
