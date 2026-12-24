@@ -60,14 +60,33 @@ TRACE_LIMIT = 6
 a legend, not a chart, and the palette has run out of hues that stay apart."""
 
 
+def _midnight(day: date) -> datetime:
+    """The start of a calendar day in this server's clock.
+
+    Built from the date and not by moving another midnight: `astimezone()` gives a
+    datetime one fixed offset, and adding days to it keeps that offset past a clock
+    change, which puts the result an hour off.
+    """
+    return datetime.combine(day, time.min).astimezone()
+
+
+def _days_between(start: datetime, end: datetime) -> int:
+    """How many calendar days two midnights are apart.
+
+    (end - start).days is one short over the day daylight saving starts, which has
+    23 hours.
+    """
+    return (end.date() - start.date()).days
+
+
 def range_bounds(days: int, now: datetime) -> tuple[datetime, datetime]:
     """The half-open span a range toggle selects, ending at the next midnight.
 
     Whole local days: a span ending at the current minute makes the chart's
     last column a part-day that reads as a collapse in usage.
     """
-    end = now.replace(hour=0, minute=0, second=0, microsecond=0) + timedelta(days=1)
-    return end - timedelta(days=days), end
+    stop = now.astimezone().date() + timedelta(days=1)
+    return _midnight(stop - timedelta(days=days)), _midnight(stop)
 
 
 def all_time_bounds(oldest: float | None, now: datetime) -> tuple[datetime, datetime]:
@@ -77,12 +96,11 @@ def all_time_bounds(oldest: float | None, now: datetime) -> tuple[datetime, date
     axis has no columns to draw and reads as a broken chart rather than an
     empty one.
     """
-    end = now.replace(hour=0, minute=0, second=0, microsecond=0) + timedelta(days=1)
     if oldest is None:
         return range_bounds(EMPTY_SPAN_DAYS, now)
-    start = datetime.fromtimestamp(oldest, tz=now.tzinfo or UTC).astimezone(now.tzinfo)
-    start = start.replace(hour=0, minute=0, second=0, microsecond=0)
-    return min(start, end - timedelta(days=1)), end
+    today = now.astimezone().date()
+    first = datetime.fromtimestamp(oldest, tz=UTC).astimezone().date()
+    return _midnight(min(first, today)), _midnight(today + timedelta(days=1))
 
 
 def week_key(day: str) -> str:
@@ -118,8 +136,7 @@ def period_span(dimension: str, key: str) -> tuple[datetime, datetime, list[str]
     """
     first, stop = _period_dates(dimension, key)
     axis = [(first + timedelta(days=offset)).isoformat() for offset in range((stop - first).days)]
-    return (datetime.combine(first, time.min).astimezone(),
-            datetime.combine(stop, time.min).astimezone(), axis)
+    return _midnight(first), _midnight(stop), axis
 
 
 def containing_periods(dimension: str, key: str) -> dict[str, list[str]]:
@@ -333,9 +350,9 @@ def _active_span(merged: list[reports.MergedRecord], start: datetime,
     """
     if not merged:
         return start, end
-    stamps = [item.record.timestamp.astimezone(start.tzinfo) for item in merged]
-    first = min(stamps).replace(hour=0, minute=0, second=0, microsecond=0)
-    last = max(stamps).replace(hour=0, minute=0, second=0, microsecond=0) + timedelta(days=1)
+    stamps = [item.record.timestamp for item in merged]
+    first = _midnight(min(stamps).astimezone().date())
+    last = _midnight(max(stamps).astimezone().date() + timedelta(days=1))
     return max(first, start), min(last, end)
 
 
@@ -826,7 +843,7 @@ def build(conn, days: int, now: datetime | None = None,
         if scope is not None:
             key_of = _DIMENSION_KEYS[scope.dimension]
             merged = [item for item in merged if str(key_of(item)) == scope.key]
-        axis = _day_axis(start, (end - start).days)
+        axis = _day_axis(start, _days_between(start, end))
         if scope is not None:
             axis = _covered_axis(axis, merged)
         position_of = _day_position(axis)
@@ -885,7 +902,7 @@ def build(conn, days: int, now: datetime | None = None,
             total_cost, plan_usd, nok, (priced_to - timedelta(days=1)).date(),
             scope.dimension if scope and scope.dimension in SLICE_SCOPES else None,
             _fmt_span(pricing.months_in_span(priced_from, priced_to),
-                      (priced_to - priced_from).days),
+                      _days_between(priced_from, priced_to)),
         ))
 
     return Dashboard(

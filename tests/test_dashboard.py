@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+import time as clock
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
@@ -87,7 +88,31 @@ class TestRangeBounds:
     @pytest.mark.parametrize("days", [7, 30, 90])
     def test_a_toggle_covers_exactly_its_days(self, days):
         start, end = dashboard.range_bounds(days, NOW)
-        assert (end - start).days == days
+        assert (end.date() - start.date()).days == days
+
+    @pytest.mark.parametrize("zone", ["Europe/Oslo", "UTC"])
+    @pytest.mark.parametrize("today", ["2026-10-28", "2027-03-30", "2026-06-17"])
+    def test_every_bound_is_a_local_midnight(self, tmp_path, monkeypatch, zone, today):
+        """The first two ranges include a day that Oslo changes its clocks on."""
+        monkeypatch.setenv("TZ", zone)
+        clock.tzset()
+        try:
+            now = datetime.fromisoformat(f"{today}T15:00").astimezone()
+            oldest = (now - timedelta(days=10)).timestamp()
+            spans = [dashboard.range_bounds(7, now), dashboard.all_time_bounds(oldest, now)]
+            # Read back through the epoch, as the queries use them.
+            local = [[datetime.fromtimestamp(edge.timestamp()).isoformat(" ")  # noqa: DTZ006
+                      for edge in span] for span in spans]
+            view = dashboard.build(create_app(sf.config(tmp_path)).state.db.connect(), 7, now)
+        finally:
+            monkeypatch.undo()
+            clock.tzset()
+        day = date.fromisoformat(today)
+        stop = f"{day + timedelta(days=1)} 00:00:00"
+        assert local == [[f"{day - timedelta(days=6)} 00:00:00", stop],
+                         [f"{day - timedelta(days=10)} 00:00:00", stop]]
+        assert view.chart_days == [
+            (day - timedelta(days=n)).isoformat() for n in reversed(range(7))]
 
     def test_the_span_ends_at_the_next_midnight(self):
         """A part-day at the end would read as a collapse in usage."""
