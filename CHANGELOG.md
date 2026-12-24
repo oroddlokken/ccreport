@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## 0.4.2 (2026-12-24)
+
 ### Added
 
 - `ccreport merge --kind cwd_glob PATTERN TARGET` groups working directories by a shell-style pattern. For example, `ccreport merge --kind cwd_glob '/tmp/build-*' builds` groups temporary build directories under `builds`.
