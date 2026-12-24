@@ -5,6 +5,7 @@
 ### Fixed
 
 - **The server's day page shows work in the right hours on days the clocks change.** After the change, everything on the page was one hour off.
+- **The server's date ranges start and end at midnight after the clocks change.** For as long after the change as the range is long, the first day started an hour too early or too late, so an hour of work was left out or counted too much.
 
 ## 0.4.2 (2026-12-24)
 
