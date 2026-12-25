@@ -1988,8 +1988,8 @@ apply. Server reports can filter by tool and aggregate by model or tool.
 
 Local `-A` pull remains scoped to the current Claude account and Claude data.
 It does not fetch or merge other machines' Codex calls. Use server reports to
-view Codex across machines. A local model report also cannot derive remote
-model usage from the pulled day totals, which have no model dimension.
+view Codex across machines. The local model report shows this machine alone,
+with `-A` too.
 
 The status line, `ccu`, quota guard and both CLI/server `limits` remain Claude
 readers. Their local, orphan, archive and remote-cost paths exclude Codex;
@@ -2182,7 +2182,7 @@ reports, which stops at that day's midnight, the last day is included.
 | Card | Rule |
 |------|------|
 | Totals | Every record, calls summed over `count` |
-| Top models | Cost by `short_model`, `<synthetic>` left out |
+| Top models | Cost by `short_model`, `<...>` pseudo-models left out |
 | Active days, streak, break | Local days with a non-synthetic call. A break lies between two active days |
 | Peak weekday | Calls by local day |
 | Peak hour | Local records with `count == 1`. An archived row standing for more calls is stamped with its last one, so it has no usable hour. The card prints the share covered |
@@ -2192,8 +2192,10 @@ reports, which stops at that day's midnight, the last day is included.
 A card with no data is omitted. An `account_events` row with no tier is skipped
 as silence unless its source is `backfill`, which declares a plan that ended.
 
-`-A` adds the pulled day rows to the totals, projects, days and plan value. They
-carry no model, session or hour, so those figures stay local and are labelled.
+`-A` adds the pulled day rows to the totals, models, projects, days and plan
+value. They have no session or hour, so those figures stay local. A row pulled
+before protocol 7 has no model: it counts in every total, is left out of Top
+models, and the command says so until the next pull replaces it.
 
 `--as SERVER` picks the push.toml entry whose URL contains SERVER and folds every
 project that server gets unnamed (`push.names_project`, the predicate `redact`

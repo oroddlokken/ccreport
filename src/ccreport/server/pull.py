@@ -9,7 +9,7 @@ Two grains, because neither derives the other. A rolling window is sub-day and
 cannot be summed out of daily rows; a daily table cannot be summed out of
 windows that overlap. So the remainder travels as per-minute cost buckets, which
 answer any rolling window the client asks for, and as one row per (machine, day,
-project) for the reports.
+project, model) for the reports.
 
 The exclusion is by dedup identity, not by machine id alone. Dropping the asking
 machine's own rows is not enough: two machines sharing a synced home directory
@@ -20,10 +20,20 @@ client is about to add itself.
 from __future__ import annotations
 
 import sqlite3
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 
 from ccreport import pricing
 from ccreport.server import db
+
+DayRow = tuple[str, str, str, float, int, int, int, int, int]
+"""(day, project, model, cost, input, output, cache_create, cache_read, calls).
+
+project is "" where the machine that pushed it redacted the name, which is what a
+restricted machine sends for a project outside its allow list."""
+
+ModellessDayRow = tuple[str, str, float, int, int, int, int, int]
+"""A DayRow without its model, which is what a client before protocol 7 reads."""
 
 BUCKET_S = 60
 """Seconds per cost bucket in the window half of the remainder.
@@ -46,13 +56,21 @@ class MachineRemainder:
     machine that stopped pushing is not a machine that stopped spending."""
     buckets: list[tuple[float, float]] = field(default_factory=list)
     """(bucket start epoch, cost) in ts order, for the rolling windows."""
-    days: list[tuple[str, str, float, int, int, int, int, int]] = field(
-        default_factory=list,
-    )
-    """(day, project, cost, input, output, cache_create, cache_read, calls).
+    days: list[DayRow] = field(default_factory=list)
 
-    project is "" where the machine that pushed it redacted the name, which is
-    what a restricted machine sends for a project outside its allow list."""
+
+def without_model(days: Iterable[DayRow]) -> list[ModellessDayRow]:
+    """*days* summed to one row per (day, project), for a client before protocol 7.
+
+    Such a client reads every value after the cost as an integer, so a model name
+    in the row raises there and its whole push fails.
+    """
+    sums: dict[tuple[str, str], list] = {}
+    for day, project, _model, *values in days:
+        total = sums.setdefault((day, project), [0.0, 0, 0, 0, 0, 0])
+        for i, value in enumerate(values):
+            total[i] += value
+    return [(*key, *total) for key, total in sums.items()]  # type: ignore[misc]
 
 
 _EXCLUDE = """
@@ -123,10 +141,10 @@ def remainder(
         if entry is not None:
             entry.buckets.append((float(bucket), cost))
     for row in conn.execute(
-        "SELECT a.machine_id, a.day, COALESCE(a.project, ''), SUM(a.cost), "  # noqa: S608
+        "SELECT a.machine_id, a.day, COALESCE(a.project, ''), a.model, SUM(a.cost), "  # noqa: S608
         "SUM(a.input_tokens), SUM(a.output_tokens), SUM(a.cache_create), "
         f"SUM(a.cache_read), COUNT(*) FROM server_records a WHERE {_EXCLUDE} "
-        "GROUP BY 1, 2, 3",
+        "GROUP BY 1, 2, 3, 4",
         _params(account_uuid, machine_id),
     ):
         entry = machines.get(row[0])

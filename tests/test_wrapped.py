@@ -135,6 +135,18 @@ class TestBuild:
         assert stats.hours == {9: 1}
 
 
+    def test_models_are_ranked_over_local_and_pulled_rows(self):
+        remote = [
+            _rec(_at(1, 2), cost=6, model="claude-sonnet-4-5-20250929", sid=""),
+            _rec(_at(1, 2), cost=1, sid=""),
+        ]
+        stats = wrapped.build([_rec(_at(1, 1), cost=3)], remote)
+        assert [(m.name, m.cost, m.share) for m in stats.models] == [
+            ("sonnet-4-5", 6, 0.6), ("opus-4-5", 4, 0.4),
+        ]
+        assert stats.cost == 10
+
+
 def _event(ts: datetime, tier: str | None, source: str = "capture") -> dict:
     return {
         "ts": ts.timestamp(), "source": source, "account_uuid": "u1", "email": "a@b.example",
@@ -432,8 +444,18 @@ class TestCommand:
         merged = run(local, "--year", "2026", "-A", remote=remote)
         assert "$50" in merged
         assert "2 machines" in merged
-        assert "Top models (this machine)" in merged
+        assert "Sessions (this machine)" in merged
+        assert "Top models" in merged
+        assert "Top models (" not in merged
         assert "$50" not in run(local, "--year", "2026", remote=remote)
+
+
+    def test_all_says_when_a_pulled_row_has_no_model(self, run):
+        note = "Top models leaves out spend that was pulled without its model"
+        for model, said in ((ccr.REMOTE_MODEL, True), ("claude-opus-4-5-20260101", False)):
+            remote = ccr.RemoteSpend([_rec(_at(1, 2), model=model, sid="")], {"laptop"})
+            out = run([_rec(_at(1, 1))], "--year", "2026", "-A", remote=remote)
+            assert (note in " ".join(out.split())) is said
 
 
 def test_totals_match_the_other_reports():

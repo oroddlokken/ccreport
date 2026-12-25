@@ -172,6 +172,10 @@ class PullRequest(BaseModel):
     account_uuid: str
 
 
+MODEL_DAYS_PROTOCOL = 7
+"""The first protocol whose pulled day rows name a model."""
+
+
 class RemainderMachine(BaseModel):
     """One contributing machine's spend, at the two grains the client needs."""
 
@@ -179,9 +183,8 @@ class RemainderMachine(BaseModel):
     label: str
     last_seen: float
     buckets: list[tuple[float, float]] = Field(default_factory=list)
-    days: list[tuple[str, str, float, int, int, int, int, int]] = Field(
-        default_factory=list,
-    )
+    days: list[pull.DayRow] | list[pull.ModellessDayRow] = Field(default_factory=list)
+    """Without the model for a client before MODEL_DAYS_PROTOCOL."""
 
 
 class DeclaredTier(BaseModel):
@@ -519,14 +522,16 @@ def ingest(
     db.truncate_wal(conn, request.app.state.db.path)
     return IngestResponse(
         machine_id=auth.machine_id, files=results, samples=stored, extra=extra,
-        pull=_remainder(conn, auth.machine_id, batch.pull),
+        pull=_remainder(conn, auth.machine_id, batch.pull, batch.protocol),
     )
 
 
 def _remainder(
-    conn, machine_id: str, request: PullRequest | None,
+    conn, machine_id: str, request: PullRequest | None, theirs: int,
 ) -> PullResponse | None:
     """The remainder for *request*, or None where the batch asked for none.
+
+    *theirs* is the client's protocol, which decides the shape of the day rows.
 
     Last in the handler, after the files this same request carried are stored,
     so `ccreport server sync` reads a server that already holds what it just
@@ -549,7 +554,9 @@ def _remainder(
         machines=[
             RemainderMachine(
                 machine_id=item.machine_id, label=item.label,
-                last_seen=item.last_seen, buckets=item.buckets, days=item.days,
+                last_seen=item.last_seen, buckets=item.buckets,
+                days=(item.days if theirs >= MODEL_DAYS_PROTOCOL
+                      else pull.without_model(item.days)),
             )
             for item in pull.cached_remainder(
                 conn, request.account_uuid, machine_id, time.time(),

@@ -35,7 +35,7 @@ def wired(tmp_path, monkeypatch):
     cache_db.save_remote_costs(
         A, "acct-1",
         [("desk-1", "Desk", "seven_day", 4.0, 90.0)],
-        [("desk-1", "2026-08-01", "proj", 4.0, 1, 2, 3, 4, 5, 90.0)],
+        [("desk-1", "2026-08-01", "proj", "claude-opus-5", 4.0, 1, 2, 3, 4, 5, 90.0)],
         100.0,
     )
     conn.execute(
