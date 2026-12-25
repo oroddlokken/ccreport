@@ -68,6 +68,7 @@ def _when(ts: float | None) -> str:
 
 templates.env.filters["when"] = _when
 templates.env.globals["asset"] = _asset  # ty: ignore[invalid-assignment]
+templates.env.globals["periods"] = dashboard.PERIODS  # ty: ignore[invalid-assignment]
 
 
 @router.get("/", response_class=HTMLResponse)
@@ -101,7 +102,7 @@ def index(request: Request, days: int = Query(default=dashboard.DEFAULT_RANGE),
         "chart": _json_for_script({
             "days": view.chart_days,
             "series": [
-                {"account": s.account, "cost": s.cost, "tokens": s.tokens}
+                {"account": s.account, "slot": s.slot, "cost": s.cost, "tokens": s.tokens}
                 for s in view.series
             ],
         }),
@@ -452,7 +453,10 @@ def _chart_payload(charts: list[dashboard.Chart]) -> str:
             "title": chart.title,
             "unit": chart.unit,
             "axis": chart.axis,
-            "traces": [{"label": t.label, "values": t.values} for t in chart.traces],
+            "traces": [
+                {"label": t.label, "values": t.values, "slot": t.slot, "folded": t.folded}
+                for t in chart.traces
+            ],
         }
         for chart in charts
     ])
@@ -585,5 +589,8 @@ def detail(request: Request, dimension: str, key: str,
         "ranges": dashboard.RANGES,
         "range_labels": dashboard.RANGE_LABELS,
         "dimensions": [name for name in dashboard.SCOPES if name != dimension],
+        "steps": dashboard.period_links(
+            dimension, key, datetime.now(tz=UTC).astimezone().date(),
+        ) if scope.is_period else [],
         "charts": _chart_payload(view.charts),
     })

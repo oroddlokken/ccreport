@@ -56,7 +56,12 @@ header { border-bottom: 1px solid var(--line); padding: .6rem 1.5rem; }
 }
 
 .brand { font-weight: 600; color: var(--text); text-decoration: none; }
-nav { display: flex; gap: 1rem; }
+/* One line on a phone too, where it scrolls sideways by itself instead of making
+   the page wider. No scrollbar: the cut-off link shows there is more. */
+nav { display: flex; gap: 1rem; min-width: 0; overflow-x: auto; white-space: nowrap; scrollbar-width: none; }
+nav::-webkit-scrollbar { display: none; }
+/* The nav clips, so the focus outline is drawn inside the link. */
+nav a:focus-visible { outline-offset: -2px; }
 nav a { color: var(--dim); text-decoration: none; }
 nav a:hover { color: var(--accent); }
 nav a[aria-current="page"] { color: var(--text); }
@@ -282,7 +287,7 @@ pre.command {
 
 /* --- Dashboard --- */
 
-.range { display: flex; justify-content: space-between; align-items: center; margin-bottom: .75rem; }
+.range { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: .4rem 1rem; margin-bottom: .75rem; }
 /* The two dates open their own day page. They stay the dim label they read as;
    the underline on hover is what says they are links. */
 main .span a { color: inherit; text-decoration: none; }
@@ -290,7 +295,7 @@ main .span a { color: inherit; text-decoration: none; }
    label rather than at the h1 size. */
 .range h1.span { font-size: inherit; font-weight: inherit; margin: 0; }
 main .span a:hover { color: var(--accent); text-decoration: underline; }
-.toggles { display: inline-flex; gap: .4rem; }
+.toggles { display: inline-flex; flex-wrap: wrap; gap: .4rem; }
 .toggle {
   color: var(--dim);
   text-decoration: none;
@@ -319,7 +324,7 @@ main a.toggle:hover { text-decoration: none; }
 .track { height: 6px; background: var(--line); border-radius: var(--radius); overflow: hidden; margin-top: .35rem; }
 .fill { height: 100%; background: var(--accent); }
 
-.chart-head { display: flex; justify-content: space-between; align-items: baseline; }
+.chart-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 0 1rem; }
 .chart-box { min-width: 0; }
 .hint-drag { font-size: .8rem; font-weight: 400; margin-left: .5rem; }
 /* uPlot has no touch handling, so a finger cannot make the selection. */
@@ -341,7 +346,9 @@ main a.toggle:hover { text-decoration: none; }
 table.breakdown { margin-top: .5rem; }
 /* The dashboard shows one breakdown at a time and the page below it is empty,
    so that table runs to its last row and the window does the scrolling. */
-.breakdown-clip { margin-top: .5rem; }
+.breakdown-clip { margin-top: .5rem; overflow-x: auto; }
+/* Positioned, so an .sr-only header inside is clipped with the table. */
+.table-scroll { position: relative; overflow-x: auto; }
 /* Where several tables stack on one page, each is capped instead. 40.5rem is
    15 body rows (1rem padding + 1.55 x .9375rem line + 1px border each) under
    the 2.3rem sticky header; a 16th row is what starts the scrollbar. */
@@ -351,12 +358,13 @@ table.breakdown { margin-top: .5rem; }
 
 /* Two plots per row where the window allows it, so a reader compares cost
    against what the tokens under it were doing without scrolling between them. */
-.charts { display: grid; grid-template-columns: repeat(auto-fit, minmax(24rem, 1fr)); gap: 1.5rem; }
+.charts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(24rem, 100%), 1fr)); gap: 1.5rem; }
 .charts .chart-box { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: .75rem 1rem 1rem; }
 .charts h2 { margin: 0 0 .4rem; font-size: .95rem; }
 /* 200px canvas plus the one-row legend under it, reserved against layout shift. */
 .charts .plot { min-height: 228px; }
 .detail-head { margin-bottom: 1.5rem; }
+.facts { display: flex; flex-wrap: wrap; gap: 0 1rem; margin-top: .25rem; }
 .detail-head h1 { font-size: 1.4rem; margin-bottom: .2rem; overflow-wrap: anywhere; }
 
 /* uPlot draws its own legend; these keep it in the page's palette, and undo

@@ -6,6 +6,7 @@
 
 <h2>Tokens</h2>
 {% if tokens %}
+<div class="table-scroll">
 <table>
   <thead>
     <tr><th scope="col">Hash</th><th scope="col">Minted</th><th scope="col">Last used</th>
@@ -38,6 +39,7 @@
     {% endfor %}
   </tbody>
 </table>
+</div>
 <p class="hint">Revoke stops the token at the machine's next push and keeps the row.
 Delete removes the row too, and cannot be undone.</p>
 {% else %}
