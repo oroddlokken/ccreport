@@ -687,6 +687,13 @@ class TestNoExternalOrigin:
         assert "uPlot" in readme
         assert "1.6.32" in readme
 
+    def test_the_drag_selection_outranks_the_vendored_colour(self):
+        """uPlot's stylesheet loads after app.css, so an equal selector loses to it."""
+        static = self.ASSETS / "static"
+        assert ".u-select {background:" in (static / "vendor" / "uPlot.min.css").read_text()
+        css = (static / "app.css").read_text()
+        assert re.search(r"^\.uplot \.u-select \{\s*background:", css, re.MULTILINE)
+
     def test_the_page_loads_the_vendored_copy(self, client):
         body = client.get("/").text
         assert "/static/vendor/uPlot.iife.min.js" in body
