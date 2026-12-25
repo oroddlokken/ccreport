@@ -12,7 +12,7 @@ import server_fixture as sf
 from _narrow import present
 from fastapi.testclient import TestClient
 
-from ccreport import pricing
+from ccreport import aggregate, pricing
 from ccreport.server import dashboard
 from ccreport.server.factory import create_app
 
@@ -78,6 +78,11 @@ def client(app):
 def _month_end(moment: datetime) -> date:
     """The last day of *moment*'s month, which is the date a month row converts at."""
     return (moment.replace(day=28) + timedelta(days=4)).replace(day=1).date() - timedelta(days=1)
+
+
+def _part(row: dict) -> float:
+    """How much of its period a month or year row covers."""
+    return row.get("covered", 1) / row.get("length", 1)
 
 
 def _view(app, days=30):
@@ -719,14 +724,14 @@ class TestPlanColumn:
     def test_a_declared_plan_prices_every_month_on_the_page(self, app):
         self._declare(app, "work", (self._long_ago(), "default_claude_max_5x"))
         rows = self._months(app)
-        assert all(row["plan_usd"] == pytest.approx(100.0) for row in rows.values())
+        assert all(row["plan_usd"] == pytest.approx(100.0 * _part(row)) for row in rows.values())
 
     def test_two_accounts_sum_into_one_figure(self, app):
         """The whole-server page sets one plan cost against one valuation."""
         self._declare(app, "work", (self._long_ago(), "default_claude_max_5x"))
         self._declare(app, "home", (self._long_ago(), "default_claude_pro"))
         rows = self._months(app)
-        assert all(row["plan_usd"] == pytest.approx(120.0) for row in rows.values())
+        assert all(row["plan_usd"] == pytest.approx(120.0 * _part(row)) for row in rows.values())
 
     def test_an_unpriced_tier_leaves_the_month_unpriced(self, app):
         self._declare(app, "work", (self._long_ago(), "default_raven"))
@@ -931,16 +936,30 @@ class TestPlanTile:
         assert ">vs plan</th>" in client.get("/?days=90&by=month").text
 
     def test_the_saved_amount_converts_to_nok(self, app, monkeypatch):
-        """At the span's own Oslo date, under the page's MVA setting."""
+        """The kroner total minus the plan, each month of it at its own last rate."""
         from ccreport import exchange
 
-        monkeypatch.setattr(
-            exchange, "read_rates_since",
-            lambda since: {NOW.date().isoformat(): 10.0},
-        )
+        last_month_end = _month_end(NOW.replace(day=1) - timedelta(days=1))
+        days = [(NOW - timedelta(days=n)).date() for n in range(100)]
+        rates = {day.isoformat(): 5.0 if day <= last_month_end else 10.0 for day in days}
+        monkeypatch.setattr(exchange, "read_rates_since", lambda since: rates)
         self._declare(app)
-        tile = present(self._tile(_view(app)))
-        assert "kr " in tile.subline
+        view = _view(app)
+        start, end = dashboard.range_bounds(30, NOW)
+        plans = dashboard._Plans(app.state.db.connect())
+        turn = datetime(NOW.year, NOW.month, 1, tzinfo=UTC)
+        plan = 10.0 * present(plans.cost(max(start, turn), end)) + 5.0 * (plans.cost(start, turn) or 0.0)
+        saved = view.total_cost_nok - plan * 1.25
+        assert view.total_cost_nok > 0
+        assert f"(kr {-saved:,.0f}) less than" in present(self._tile(view)).subline
+
+    def test_a_month_without_a_rate_leaves_the_nok_out(self, app, monkeypatch):
+        """A plan converted in part would make the saving too large."""
+        from ccreport import exchange
+
+        monkeypatch.setattr(exchange, "read_rates_since", lambda since: {NOW.date().isoformat(): 10.0})
+        self._declare(app)
+        assert "kr " not in present(self._tile(_view(app, 90))).subline
 
     def test_no_rate_leaves_the_nok_out_rather_than_guessing(self, app):
         self._declare(app)
@@ -954,27 +973,21 @@ class TestPlanTile:
         assert "-$" not in tile.subline
 
     def test_a_month_row_carries_its_saved_amount_in_kroner(self, app, monkeypatch):
-        """At the month's own last day, not at today's rate.
-
-        A rate on each month end the corpus reaches, because one keyed on today
-        is found only in the ten days get_rate walks back over and the test
-        failed on every date outside them. Today carries a different rate,
-        which is what a row converted at the wrong date would pick up -- unless
-        today is itself a month end, where the two keys collide and the month
-        end wins.
-        """
+        """Its records at their own dates, less its plan at the month's last rate."""
         from ccreport import exchange
 
-        this_month_end = _month_end(NOW)
         last_month_end = _month_end(NOW.replace(day=1) - timedelta(days=1))
-        rates = {NOW.date().isoformat(): 99.0,
-                 last_month_end.isoformat(): 10.0, this_month_end.isoformat(): 10.0}
+        days = [(NOW - timedelta(days=n)).date() for n in range(100)]
+        rates = {day.isoformat(): 10.0 if day == last_month_end else 5.0 for day in days}
         monkeypatch.setattr(exchange, "read_rates_since", lambda since: rates)
         self._declare(app)
-        rows = [r for r in _view(app, 90).breakdowns["month"] if r.get("plan_saved_nok")]
-        assert rows
-        for row in rows:
-            assert row["plan_saved_nok"] == pytest.approx(row["plan_saved"] * 10.0 * 1.25)
+        rows = {r["key"]: r for r in _view(app, 90).breakdowns["month"]}
+        assert rows[f"{NOW:%Y-%m}"]["plan_saved_nok"] == pytest.approx(
+            rows[f"{NOW:%Y-%m}"]["cost_nok"] - rows[f"{NOW:%Y-%m}"]["plan_usd"]
+            * (10.0 if NOW.date() == last_month_end else 5.0) * 1.25)
+        row = rows.get(last_month_end.isoformat()[:7])
+        if row:
+            assert row["plan_saved_nok"] == pytest.approx(row["cost_nok"] - row["plan_usd"] * 12.5)
 
     def test_no_rate_leaves_a_month_row_without_kroner(self, app):
         rows = _view(app, 90).breakdowns["month"]
@@ -1045,7 +1058,7 @@ class TestPlanSpanOnScopedPages:
         self._declare(app)
         key = _view(app, 90).breakdowns["month"][0]["key"]
         tile = present(self._tile(self._scoped(app, "month", key)))
-        opens, closes = dashboard._plan_bounds("month", key, NOW)
+        opens, closes = map(dashboard._utc_midnight, dashboard._period_dates("month", key))
         plans = dashboard._Plans(app.state.db.connect(), {"work@example.net"})
         expected = present(plans.cost(opens, closes))
         assert f"${expected:,.0f}" in tile.subline.replace("$100.00", "$100")
@@ -1183,7 +1196,7 @@ class TestCoveredAxis:
 
     def test_a_month_page_charts_its_whole_month(self, app):
         key = _view(app, 90).breakdowns["month"][0]["key"]
-        opens, closes = dashboard._plan_bounds("month", key, NOW)
+        opens, closes = dashboard._period_dates("month", key)
         view = self._scoped(app, "month", key)
         assert len(self._days(view)) == (closes - opens).days
 
@@ -1291,24 +1304,18 @@ class TestYear:
             row["key"][:4] for row in view.breakdowns["month"]}
         assert sum(row["cost"] for row in rows) == pytest.approx(view.total_cost)
 
-    def test_the_running_year_is_priced_to_the_end_of_this_month(self):
-        now = datetime(2027, 1, 9, 12, tzinfo=UTC)
-        assert dashboard._plan_bounds("year", "2027", now) == (
-            datetime(2027, 1, 1, tzinfo=UTC), datetime(2027, 2, 1, tzinfo=UTC))
-        assert dashboard._plan_bounds("year", "2026", now) == (
-            datetime(2026, 1, 1, tzinfo=UTC), datetime(2027, 1, 1, tzinfo=UTC))
+    def test_a_running_year_page_is_priced_to_the_end_of_this_month(self, app):
+        self._declare(app)
+        now = NOW.replace(day=9)
+        view = dashboard.build(app.state.db.connect(), 30, now,
+                               dashboard.Scope("year", f"{now:%Y}"))
+        tile = next(t for t in view.tiles if t.label == "Value vs plan")
+        months = float(now.month)
+        days = (dashboard._billed_until(now) - date(now.year, 1, 1)).days
+        assert dashboard._fmt_span(months, days) in tile.subline
 
     def test_december_is_billed_until_new_year(self):
         assert dashboard._billed_until(datetime(2026, 12, 25, 12, tzinfo=UTC)) == date(2027, 1, 1)
-
-    def test_the_page_and_its_row_divide_by_the_same_plan(self, app):
-        self._declare(app)
-        key = NOW.strftime("%Y")
-        view = dashboard.build(
-            app.state.db.connect(), 30, NOW, dashboard.Scope("year", key))
-        row = next(r for r in view.breakdowns["year"] if r["key"] == key)
-        tile = next(t for t in view.tiles if t.label == "Value vs plan")
-        assert tile.value == f"{row['plan_multiple']:.1f}x"
 
     def test_the_routes(self, client):
         assert client.get(f"/year/{NOW:%Y}").status_code == 200
@@ -1398,3 +1405,138 @@ class TestChosenSpan:
         resp = client.get("/?days=30&from=nope&to=2026-13-01")
         assert resp.status_code == 200
         assert 'class="toggle clear"' not in resp.text
+
+
+class TestPartialPeriods:
+    """A month or year row priced for the days the page has of it."""
+
+    TODAY = date(2026, 12, 25)
+
+    def test_a_range_cuts_the_first_and_the_running_month(self):
+        first, stop = date(2026, 11, 26), date(2026, 12, 26)
+        assert dashboard._covered_days("month", "2026-11", first, stop) == (first, date(2026, 12, 1), 30)
+        assert dashboard._covered_days("month", "2026-12", first, stop) == (date(2026, 12, 1), stop, 31)
+
+    def _priced(self, key, span, dimension="month"):
+        class Plans(dashboard._Plans):
+            """One dollar a day."""
+
+            def __init__(self):
+                pass
+
+            def cost(self, start, end):
+                return float((end - start).days) if end > start else None
+
+        row = {"key": key, "cost": 90.0, "cost_nok": 0.0}
+        dashboard._price_rows([row], dimension, Plans(), aggregate.NokCtx(), span, self.TODAY)
+        return row
+
+    def test_a_selection_inside_a_month(self):
+        row = self._priced("2026-11", (date(2026, 11, 10), date(2026, 11, 13)))
+        assert (row["covered"], row["length"], row["plan_usd"]) == (3, 30, 3.0)
+
+    def test_a_whole_month_is_not_marked(self):
+        row = self._priced("2026-11", (date(2026, 2, 2), date(2026, 12, 26)))
+        assert "covered" not in row
+        assert row["plan_usd"] == 30.0
+
+    def test_the_running_month_stops_today_on_its_years_page(self):
+        row = self._priced("2026-12", (date(2026, 1, 1), date(2027, 1, 1)))
+        assert (row["covered"], row["length"]) == (25, 31)
+
+    def test_a_year_row(self):
+        row = self._priced("2026", (date(2026, 2, 2), date(2026, 12, 26)), "year")
+        assert (row["covered"], row["length"]) == (327, 365)
+
+    def test_the_page_says_how_many_days(self, client):
+        day = NOW.date() - timedelta(days=1)
+        body = client.get(f"/?by=month&from={day}&to={day}").text
+        assert re.search(r"1 of \d+ days</span>", body)
+
+
+class TestRowOrder:
+    def test_periods_are_newest_first_and_the_rest_by_cost(self, app):
+        for name, rows in _view(app, 90).breakdowns.items():
+            if name in dashboard.PERIODS:
+                keys = [row["key"] for row in rows]
+                assert keys == sorted(keys, reverse=True), name
+            else:
+                costs = [row["cost"] for row in rows]
+                assert costs == sorted(costs, reverse=True), name
+
+
+class TestAccountColours:
+    """An account's colour is its own, whatever it ranks on the page."""
+
+    @pytest.fixture
+    def app(self, tmp_path):
+        """work arrived first; home costs more lately and less in all."""
+        app = create_app(sf.config(tmp_path))
+        records = [
+            _rec(50, "work", output_tokens=900_000), _rec(40, "home"),
+            _rec(2, "home", output_tokens=90_000), _rec(2, "work"),
+        ]
+        resp = TestClient(app).post("/v1/ingest", json=sf.batch(records),
+                                    headers=sf.auth(sf.mint_for(app)))
+        assert all(f["status"] == "accepted" for f in resp.json()["files"]), resp.json()
+        return app
+
+    def test_it_survives_a_change_of_rank(self, app):
+        wide, narrow = _view(app, 90), _view(app, 7)
+        assert [row.account for row in wide.accounts] != [row.account for row in narrow.accounts]
+        want = {"work@example.net": 0, "home@example.net": 1}
+        for view in (wide, narrow):
+            assert {row.account: row.slot for row in view.accounts} == want
+            assert {s.account: s.slot for s in view.series} == want
+
+    def test_a_detail_chart_uses_the_same_one(self, app):
+        view = dashboard.build(app.state.db.connect(), 7, NOW, dashboard.Scope("project", "projA"))
+        chart = next(c for c in view.charts if c.key == "cost-account")
+        assert {t.label: t.slot for t in chart.traces} == {
+            "work@example.net": 0, "home@example.net": 1}
+        assert all(t.slot is None for c in view.charts if c is not chart for t in c.traces)
+
+    def test_the_bar_draws_it(self, app):
+        body = TestClient(app).get("/?days=7").text
+        bars = re.findall(r">(\w+)@example.net</a>.*?var\(--chart-(\d)\)", body, re.DOTALL)
+        assert dict(bars) == {"work": "1", "home": "2"}
+
+
+class TestPeriodLinks:
+    """The header links of a period page: previous and next."""
+
+    TODAY = date(2027, 1, 9)
+
+    def _links(self, dimension, key):
+        return [(link.step, link.dimension, link.key)
+                for link in dashboard.period_links(dimension, key, self.TODAY)]
+
+    @pytest.mark.parametrize(("dimension", "key", "before", "after"), [
+        ("day", "2026-12-31", "2026-12-30", "2027-01-01"),
+        ("day", "2024-02-28", "2024-02-27", "2024-02-29"),
+        ("week", "2026-12-30", "2026-12-21", "2027-01-04"),
+        ("month", "2026-12", "2026-11", "2027-01"),
+        ("month", "2026-01", "2025-12", "2026-02"),
+        ("year", "2026", "2025", "2027"),
+    ])
+    def test_the_neighbours(self, dimension, key, before, after):
+        links = self._links(dimension, key)
+        assert links[0] == ("previous", dimension, before)
+        assert links[-1] == ("next", dimension, after)
+
+    def test_there_is_nothing_between_them(self):
+        assert len(self._links("day", "2026-12-31")) == 2
+
+    @pytest.mark.parametrize(("dimension", "key"), [
+        ("day", "2027-01-09"), ("week", "2027-01-04"), ("month", "2027-01"), ("year", "2027")])
+    def test_the_running_period_has_no_next(self, dimension, key):
+        assert all(step != "next" for step, *_ in self._links(dimension, key))
+
+    def test_the_first_date_has_no_previous(self):
+        assert self._links("day", "0001-01-01")[0][0] == "next"
+
+    def test_the_page_draws_them(self, client):
+        body = client.get("/month/2019-03").text
+        assert 'href="/month/2019-02?days=' in body
+        assert 'href="/month/2019-04?days=' in body
+        assert 'aria-label="previous month, 2019-02"' in body

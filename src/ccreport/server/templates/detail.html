@@ -3,8 +3,9 @@
 <link rel="stylesheet" href="{{ asset('vendor/uPlot.min.css') }}">
 {% endblock %}
 {% block content %}
-{# Added to every link that keeps the days selected on the dashboard's chart. #}
-{% set span_query = "&from=" ~ view.start ~ "&to=" ~ view.end if view.chosen else "" %}
+{# Added to every link that keeps this page's days: the ones selected on the
+   dashboard's chart, or the period the page is about. #}
+{% set span_query = "&from=" ~ view.start ~ "&to=" ~ view.end if view.chosen or scope.is_period else "" %}
 
 <div class="range">
   {# A period page says what span it drew here and nowhere else: its key and its
@@ -18,6 +19,13 @@
     <a href="/day/{{ view.end }}" data-day="{{ view.end }}">{{ view.end }}</a>
     {% endif %}
   </h1>
+  <span class="steps toggles">
+    {% for link in steps %}
+    <a class="step toggle" href="/{{ link.dimension }}/{{ link.key }}?days={{ view.days }}"
+       rel="{{ link.step[:4] }}" aria-label="{{ link.step }} {{ link.dimension }}, {{ link.key }}">
+      {{- "‹ " if link.step == "previous" }}{{ link.key }}{{ " ›" if link.step == "next" }}</a>
+    {% endfor %}
+  </span>
   {% else %}
   <span class="dim span">{{ scope.dimension }} ·
     <a href="/day/{{ view.start }}" data-day="{{ view.start }}">{{ view.start }}</a> —
@@ -42,6 +50,20 @@
   {% if view.nok_enabled %}
   <div class="dim"><span data-nok="{{ view.total_cost_nok }}">{{ "kr {:,.0f}".format(view.total_cost_nok) }}</span> incl. MVA</div>
   {% endif %}
+  {# A table with one row repeats the total, so the row is a link here. So are the
+     rows an idle period has only as a way to the wider ones. #}
+  {% set linked = [] %}
+  {% for name in dimensions %}
+  {% set rows = view.breakdowns[name] %}
+  {% if rows | length == 1 or (rows and rows | sum(attribute="calls") == 0) %}{% set _ = linked.append(name) %}{% endif %}
+  {% endfor %}
+  {% if linked %}
+  <div class="dim facts">
+    {% for name in linked %}{% for row in view.breakdowns[name] -%}
+    <span>{{ name }} <a href="/{{ name }}/{{ row.key | urlencode }}?days={{ view.days }}{{ span_query if name not in periods }}">{{ row.key }}</a></span>
+    {% endfor %}{% endfor %}
+  </div>
+  {% endif %}
 </section>
 
 <section class="tiles">
@@ -63,7 +85,7 @@
   {% endfor %}
 </section>
 
-{% for dimension in dimensions %}
+{% for dimension in dimensions if dimension not in linked %}
 <section>
   <div class="chart-head"><h2>By {{ dimension }}</h2></div>
   <div class="table-clip">

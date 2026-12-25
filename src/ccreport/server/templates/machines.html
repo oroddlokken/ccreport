@@ -8,6 +8,7 @@ call two machines both logged counts on each, where the dashboard counts it once
 {% if note %}<p class="notice">{{ note }}</p>{% endif %}
 
 {% if machines %}
+<div class="table-scroll">
 <table>
   <thead>
     <tr>
@@ -42,6 +43,7 @@ call two machines both logged counts on each, where the dashboard counts it once
     {% endfor %}
   </tbody>
 </table>
+</div>
 {% else %}
 <p class="dim">No machine has a token yet.</p>
 {% endif %}

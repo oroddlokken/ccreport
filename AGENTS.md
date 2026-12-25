@@ -356,10 +356,26 @@ Detailed calculations: `docs/calculation-reference.md`. Read on demand.
   `days` stays in the URL as the range that "Clear selection" goes back to, and
   the links to entity pages pass the span on. A period page ignores it. These
   views are in the bounded `_DETAIL_CACHE`, not in the index's
-- A running year's plan is priced to the end of the current month
-  (`dashboard._billed_until`), on its row and its page alike. A month is charged
-  whole because it is billed whole, and the months after this one are not billed
-  yet
+- A month or year *row* is priced for the days the page covers of it, up to
+  today, and says "5 of 30 days" where that is not all of them
+  (`dashboard._price_rows`): five days of spend against a whole month's plan
+  reads as a month that barely paid for itself. The Value vs plan *tile* on a
+  period page still charges the whole period, and a running year only to the end
+  of the current month (`_billed_until`), because the months after it are not
+  billed yet. So a running period's page and its row differ on purpose
+- Kroner saved is the kroner total minus the plan in kroner, each month of the
+  plan at that month's last rate (`_Plans.cost_nok`). Converting the dollar
+  difference at one date made the saving larger than the total it came out of
+- An account's chart colour is `dashboard._account_slots`: its position among
+  every account the server has, oldest first, and never its rank on the page. The
+  slot is sent with each series and account trace. Models, kinds and machines
+  take the palette in trace order, and "Other" is grey (`Trace.folded`)
+- Rows of a period breakdown are newest first and every other breakdown's are by
+  cost. On a detail page a breakdown with one row is a link under the total and
+  not a table, and so are the rows an idle period has only as links
+- A period page's header has `dashboard.period_links`: previous and next. The
+  wider periods are under the total with the other single rows. Links out of a period page to anything that is not a period pass
+  its days on as from/to, and one day of an entity charts by hour
 - The four `dashboard.PERIODS` — day, week, month, year — are their own range and
   print no toggle: the span is the page. A day charts by hour, so it is the one
   build that calls `reports.load`; a week and a month chart by day and take

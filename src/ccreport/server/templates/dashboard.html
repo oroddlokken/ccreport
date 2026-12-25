@@ -38,7 +38,7 @@
         <a href="/account/{{ row.account | urlencode }}?days={{ view.days }}{{ span_query }}">{{ row.account }}</a>
         <span class="num" data-usd="{{ row.cost }}">{{ "${:,.2f}".format(row.cost) }}</span>
       </div>
-      <div class="track"><div class="fill" style="width: {{ (row.share * 100) | round(1) }}%; background: var(--chart-{{ loop.index0 % 6 + 1 }})"></div></div>
+      <div class="track"><div class="fill" style="width: {{ (row.share * 100) | round(1) }}%; background: var(--chart-{{ row.slot % 6 + 1 }})"></div></div>
       <div class="account-foot dim">
         <span>{{ (row.share * 100) | round(1) }}%</span>
         <span><span data-int="{{ row.tokens }}">{{ "{:,}".format(row.tokens) }}</span> tokens</span>

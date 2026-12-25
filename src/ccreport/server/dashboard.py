@@ -42,6 +42,10 @@ DIMENSIONS = ("model", "tool", "day", "week", "month", "year", "project", "machi
 The periods run day, week, month, year so a row leads to the page one step
 wider than the row above it."""
 
+PLANNED = ("month", "year")
+"""The breakdowns with plan columns: a plan is billed by the month, and a day or a
+week is shorter than that."""
+
 METRICS = ("cost", "tokens")
 """Which series the chart draws. Both are in the payload either way."""
 
@@ -161,8 +165,34 @@ def containing_periods(dimension: str, key: str) -> dict[str, list[str]]:
     return {}
 
 
+@dataclass(frozen=True)
+class PeriodLink:
+    """One link in a period page's header."""
+
+    dimension: str
+    key: str
+    step: str
+    """previous or next."""
+
+
+def period_links(dimension: str, key: str, today: date) -> list[PeriodLink]:
+    """The previous period and the next one. The wider ones are links under the total.
+
+    A period that starts after *today* gets no link: its page is empty.
+    """
+    first, stop = _period_dates(dimension, key)
+    size = {"month": 7, "year": 4}.get(dimension, 10)
+    links = []
+    if first > date.min:
+        before, _ = _period_dates(dimension, (first - timedelta(days=1)).isoformat()[:size])
+        links.append(PeriodLink(dimension, before.isoformat()[:size], "previous"))
+    if stop <= today:
+        links.append(PeriodLink(dimension, stop.isoformat()[:size], "next"))
+    return links
+
+
 def _billed_until(now: datetime) -> date:
-    """The first day after the month *now* is in: how far a year's plan is priced.
+    """The first day after the month *now* is in: how far a year page's plan is priced.
 
     A plan is billed a month at a time, so the running month is paid for in full
     and the months after it are not. Priced to 31 December, a year in January
@@ -211,6 +241,8 @@ class AccountRow:
     tokens: int
     share: float
     """Fraction of the total cost, for the bar and the percentage beside it."""
+    slot: int = 0
+    """Which chart colour the account has; see _account_slots."""
 
 
 @dataclass
@@ -218,6 +250,7 @@ class Series:
     """One account's daily values, aligned to the chart's day axis."""
 
     account: str
+    slot: int = 0
     cost: list[float] = field(default_factory=list)
     tokens: list[float] = field(default_factory=list)
 
@@ -250,6 +283,12 @@ class Trace:
     record folds never produce one — a dense axis makes an idle hour a zero —
     but a fill curve does: a machine that took no reading in a bucket is not a
     machine whose quota emptied."""
+    slot: int | None = None
+    """The palette index an account has everywhere. None takes the trace's own
+    position on the chart."""
+    folded: bool = False
+    """Whether this is the "Other" trace, which is grey: the palette has one hue
+    for each trace up to TRACE_LIMIT and none for this one."""
 
 
 @dataclass
@@ -344,7 +383,7 @@ def _tiles(merged: list[reports.MergedRecord], total_cost: float) -> list[Tile]:
              f"{_fmt_tokens(tokens.output / active)} per active day"),
         Tile("Cache reads vs spend", f"{read_multiple:.1f}x",
              f"{_fmt_usd(read_at_input_price)} if those reads had been fresh input, "
-             f"against {_fmt_usd(total_cost)} paid"),
+             f"against {_fmt_usd(total_cost)} at API rates"),
     ]
 
 
@@ -357,18 +396,6 @@ subscription, so the subline has to say the numerator is a slice. Everything
 else (the server-wide page, one account, one span of time) compares two things
 that cover the same ground and needs no such qualifier.
 """
-
-
-def _in_nok(usd: float, nok: aggregate.NokCtx, on: date) -> float | None:
-    """*usd* in kroner at *on*'s rate, or None where this server has none.
-
-    Under the page's own MVA setting, so a figure derived here agrees with
-    every converted figure drawn beside it.
-    """
-    rate, _ = nok.rate_for(on)
-    if rate is None:
-        return None
-    return usd * rate * (1.25 if nok.mva else 1.0)
 
 
 def _active_span(merged: list[reports.MergedRecord], start: datetime,
@@ -404,8 +431,8 @@ def _fmt_span(months: float, days: int) -> str:
     return "1 day" if days == 1 else f"{days} days"
 
 
-def _plan_tile(total_cost: float, plan_usd: float, nok: aggregate.NokCtx,
-               on: date, slice_of: str | None = None, span: str = "") -> Tile:
+def _plan_tile(total_cost: float, plan_usd: float, saved_nok: float | None,
+               slice_of: str | None = None, span: str = "") -> Tile:
     """The valuation set against what the subscription cost over the same span.
 
     A multiple as the number, because "44x" is the answer and a dollar figure
@@ -420,17 +447,15 @@ def _plan_tile(total_cost: float, plan_usd: float, nok: aggregate.NokCtx,
     read identically on a page about one model and a page about everything,
     which is the reading that turns a true number into a false claim.
 
-    NOK converts the saved amount alone, at the span's own Oslo date and under
-    the page's own MVA setting, so it agrees with every other NOK figure drawn
-    beside it.
+    *saved_nok* is the page's kroner total minus the plan in kroner, so it is
+    never more than the total above it. None where the plan has no rate.
     """
     multiple = (total_cost / plan_usd) if plan_usd > 0 else 0.0
     saved = total_cost - plan_usd
     # A quiet span is worth less than the plan it ran on, and the sentence has
     # to say so: "-$99.93 more than" is a sign printed where a word belongs.
     direction = "more" if saved >= 0 else "less"
-    amount = _in_nok(abs(saved), nok, on)
-    in_nok = "" if amount is None else f" (kr {amount:,.0f})"
+    in_nok = "" if saved_nok is None else f" (kr {saved_nok if saved >= 0 else -saved_nok:,.0f})"
     # "the $140 plan" reads as a plan that costs $140. It is the share of each
     # month's subscription this span covers, prorated by days, so the sentence
     # has to name it as a quantity of subscription rather than as a price.
@@ -443,13 +468,27 @@ def _plan_tile(total_cost: float, plan_usd: float, nok: aggregate.NokCtx,
     )
 
 
-def _account_rows(report, total_cost: float) -> list[AccountRow]:
+def _account_slots(conn) -> dict[str, int]:
+    """Each account's chart colour, by the name a page shows.
+
+    Given out over every account the server has, in the order they arrived, and
+    not over the ones on the page: ranked by cost, an account changed colour with
+    the range.
+    """
+    aliases = db.account_aliases(conn)
+    names = dict.fromkeys(reports.account_display(row["account_uuid"], row["label"], aliases)
+                          for row in reports.account_names(conn))
+    return {name: slot for slot, name in enumerate(names)}
+
+
+def _account_rows(report, total_cost: float, slots: dict[str, int]) -> list[AccountRow]:
     return [
         AccountRow(
             account=row.key,
             cost=row.agg.cost,
             tokens=row.agg.tokens.total,
             share=(row.agg.cost / total_cost) if total_cost > 0 else 0.0,
+            slot=slots.get(row.key, 0),
         )
         for row in report.rows
     ]
@@ -501,14 +540,15 @@ def _hour_position(day: str):
 
 
 def _chart(merged: list[reports.MergedRecord], axis: list[str],
-           accounts: list[str]) -> list[Series]:
+           accounts: list[str], slots: dict[str, int]) -> list[Series]:
     """One series per account over a dense day axis.
 
     Dense, so a day nobody worked is a zero rather than a gap the line jumps
     across.
     """
     position_of = _day_position(axis)
-    series = {account: Series(account=account, cost=[0.0] * len(axis), tokens=[0.0] * len(axis))
+    series = {account: Series(account=account, slot=slots.get(account, 0),
+                              cost=[0.0] * len(axis), tokens=[0.0] * len(axis))
               for account in accounts}
     for item in merged:
         position = position_of(item)
@@ -557,10 +597,11 @@ def traced(merged: list[reports.MergedRecord], axis: list[str],
         for label, value in pairs_of(item):
             traces.setdefault(label, [0.0] * len(axis))[position] += value
     ordered = sorted(traces.items(), key=lambda pair: -sum(pair[1]))
+    out = [Trace(label=label, values=values) for label, values in ordered[:TRACE_LIMIT]]
     if len(ordered) > TRACE_LIMIT:
         rest = [sum(values) for values in zip(*(v for _, v in ordered[TRACE_LIMIT:]), strict=True)]
-        ordered = [*ordered[:TRACE_LIMIT], ("Other", rest)]
-    return [Trace(label=label, values=values) for label, values in ordered]
+        out.append(Trace(label="Other", values=rest, folded=True))
+    return out
 
 
 def token_pairs(item: reports.MergedRecord) -> list[tuple[str, float]]:
@@ -574,7 +615,8 @@ def token_pairs(item: reports.MergedRecord) -> list[tuple[str, float]]:
     ]
 
 
-def _charts(merged: list[reports.MergedRecord], axis: list[str], position_of) -> list[Chart]:
+def _charts(merged: list[reports.MergedRecord], axis: list[str], position_of,
+            slots: dict[str, int]) -> list[Chart]:
     """The plots a detail page draws over one axis, at most four.
 
     Four rather than one with a toggle: cost, what it went on, what shape the
@@ -602,13 +644,22 @@ def _charts(merged: list[reports.MergedRecord], axis: list[str], position_of) ->
               traces=traced(merged, axis, position_of,
                              lambda item: [("Calls", float(item.record.count))])),
     ]
+    for trace in charts[0].traces:
+        if not trace.folded:
+            trace.slot = slots.get(trace.label)
     return [chart for chart in charts
             if not (chart.key.startswith("cost-") and len(chart.traces) == 1)]
 
 
 def breakdown(merged: list[reports.MergedRecord], dimension: str,
-               total_cost: float) -> list[dict]:
-    """One dimension's rows: cost, share and tokens, priciest first.
+               total_cost: float, nok: aggregate.NokCtx | None = None) -> list[dict]:
+    """One dimension's rows: cost, share and tokens.
+
+    Priciest first, and a period newest first: by cost, the months of a year run
+    08, 07, 04 and no trend can be read off them.
+
+    With *nok* a row also has its cost in kroner, each record at its own date,
+    which is what the plan columns subtract from.
 
     Every dimension folds the same records, so all four total the same cost.
     """
@@ -619,7 +670,13 @@ def breakdown(merged: list[reports.MergedRecord], dimension: str,
         bucket.tokens += item.record.tokens
         bucket.cost += item.record.cost()
         bucket.count += item.record.count
-    rows = sorted(folded.items(), key=lambda pair: -pair[1].cost)
+        if nok is not None:
+            amount, _ = aggregate.record_cost_nok(item.record, item.record.cost(), nok)
+            bucket.cost_nok += amount or 0.0
+    if dimension in PERIODS:
+        rows = sorted(folded.items(), reverse=True)
+    else:
+        rows = sorted(folded.items(), key=lambda pair: -pair[1].cost)
     return [
         {
             "key": key,
@@ -627,26 +684,50 @@ def breakdown(merged: list[reports.MergedRecord], dimension: str,
             "tokens": bucket.tokens.total,
             "share": (bucket.cost / total_cost) if total_cost > 0 else 0.0,
             "calls": bucket.count,
+            **({"cost_nok": bucket.cost_nok} if nok is not None else {}),
         }
         for key, bucket in rows
     ]
 
 
-def _plan_bounds(dimension: str, key: str, now: datetime) -> tuple[datetime, datetime]:
-    """The UTC instants a month or year row's plan is priced between.
+def _covered_days(dimension: str, key: str, first: date, stop: date) -> tuple[date, date, int]:
+    """The days of a month or year row that *first*..*stop* has, and the period's length.
 
-    UTC rather than the server's zone, because the timeline's own dates are
-    read as UTC. Both ends move together, so a month is a whole month wherever
-    the server sits — what it must not be is 31 days on one clock and 31 days
-    minus an offset on the other, which is what mixing the two would give.
-
-    A year still running stops at `_billed_until`.
+    *stop* is the first day after the span, as the second value is.
     """
-    first, stop = _period_dates(dimension, key)
-    if dimension == "year":
-        stop = min(stop, _billed_until(now))
-    return (datetime.combine(first, time.min, tzinfo=UTC),
-            datetime.combine(stop, time.min, tzinfo=UTC))
+    opens, closes = _period_dates(dimension, key)
+    return max(opens, first), min(closes, stop), (closes - opens).days
+
+
+def _utc_midnight(day: date) -> datetime:
+    """A day's start on the clock the declared timeline's dates are read in."""
+    return datetime.combine(day, time.min, tzinfo=UTC)
+
+
+def _price_rows(rows: list[dict], dimension: str, plans: _Plans, nok: aggregate.NokCtx,
+                span: tuple[date, date], today: date) -> None:
+    """Add the plan columns to month or year *rows*, over the days the page covers.
+
+    A row the page has only some days of is priced for those days and says how
+    many they are: five days of spend against a whole month's plan reads as a
+    month that barely paid for itself. Days after *today* are not covered yet, so
+    the running month is such a row.
+    """
+    stop = min(span[1], today + timedelta(days=1))
+    for row in rows:
+        opens, closes, length = _covered_days(dimension, row["key"], span[0], stop)
+        days = (closes - opens).days
+        if 0 < days < length:
+            row["covered"], row["length"] = days, length
+        bounds = _utc_midnight(opens), _utc_midnight(closes)
+        usd = plans.cost(*bounds)
+        if usd is None:
+            continue
+        row["plan_usd"] = usd
+        row["plan_multiple"] = (row["cost"] / usd) if usd > 0 else 0.0
+        row["plan_saved"] = row["cost"] - usd
+        in_nok = plans.cost_nok(*bounds, nok, today)
+        row["plan_saved_nok"] = None if in_nok is None else row["cost_nok"] - in_nok
 
 
 class _Plans:
@@ -701,6 +782,31 @@ class _Plans:
             usd = pricing.prorated_plan_cost(spans)
             if usd is not None:
                 total, priced = total + usd, True
+        return total if priced else None
+
+    def cost_nok(self, start: datetime, end: datetime, nok: aggregate.NokCtx,
+                 today: date) -> float | None:
+        """`cost` in kroner, each month of it at that month's last rate.
+
+        A record converts at its own date, so a plan converted at one date for
+        the whole span cannot be subtracted from the records' total: over a year
+        of moving rates the saving came out larger than the total. The running
+        month takes *today*'s rate.
+
+        None where nothing is priced, or where a priced month has no rate.
+        """
+        start, end = start.astimezone(UTC), end.astimezone(UTC)
+        total, priced = 0.0, False
+        while start < end:
+            _, closes = _period_dates("month", start.strftime("%Y-%m"))
+            stop = min(end, _utc_midnight(closes))
+            usd = self.cost(start, stop)
+            if usd is not None:
+                rate, _ = nok.rate_for(min(closes - timedelta(days=1), today))
+                if rate is None:
+                    return None
+                total, priced = total + usd * rate * (1.25 if nok.mva else 1.0), True
+            start = stop
         return total if priced else None
 
 
@@ -891,24 +997,31 @@ def build(conn, days: int, now: datetime | None = None,
         else:
             start, end = range_bounds(days, now)
         axis = _day_axis(start, _days_between(start, end))
+        # One day of one entity charts by hour, as the day's own page does: by
+        # day, each of its charts is a single point.
+        hourly = scope is not None and span is not None and len(axis) == 1
         merged = _visible(
-            _period_records(conn, start, end, set(axis), hourly=False) if span is not None
+            _period_records(conn, start, end, set(axis), hourly) if span is not None
             else reports.load_grouped(conn, reports.Filters(since=start, until=end)),
             hide_redacted,
         )
         if scope is not None:
             key_of = _DIMENSION_KEYS[scope.dimension]
             merged = [item for item in merged if str(key_of(item)) == scope.key]
-        if scope is not None:
-            axis = _covered_axis(axis, merged)
-        position_of = _day_position(axis)
+        if hourly:
+            position_of, axis = _hour_position(axis[0]), _hour_axis(axis[0])
+        else:
+            if scope is not None:
+                axis = _covered_axis(axis, merged)
+            position_of = _day_position(axis)
 
     nok = reports.nok_context(merged)
     account_report = reports.build(merged, "account", nok)
     total_cost = account_report.total.cost
     accounts = [row.key for row in account_report.rows]
     breakdowns = {
-        dimension: breakdown(merged, dimension, total_cost)
+        dimension: breakdown(merged, dimension, total_cost,
+                             nok if dimension in PLANNED else None)
         for dimension in (SCOPES if scope is not None else DIMENSIONS)
     }
     # Attached after the fold rather than inside it: a plan cost is not a
@@ -918,19 +1031,9 @@ def build(conn, days: int, now: datetime | None = None,
     # them, including an account that spent nothing over the span.
     plans = _Plans(conn, {scope.key} if scope is not None
                    and scope.dimension == "account" else None)
-    for dimension, row in [(name, row) for name in ("month", "year")
-                           for row in breakdowns.get(name, [])]:
-        opens, closes = _plan_bounds(dimension, row["key"], now)
-        usd = plans.cost(opens, closes)
-        if usd is not None:
-            row["plan_usd"] = usd
-            row["plan_multiple"] = (row["cost"] / usd) if usd > 0 else 0.0
-            row["plan_saved"] = row["cost"] - usd
-            # The row's own last day, as its records converted at their own
-            # Oslo dates: a row's kroner must not be read off today's rate.
-            row["plan_saved_nok"] = _in_nok(
-                row["plan_saved"], nok, (closes - timedelta(days=1)).date(),
-            )
+    today = now.astimezone().date()
+    for dimension in PLANNED:
+        _price_rows(breakdowns[dimension], dimension, plans, nok, (start.date(), end.date()), today)
 
     # The By-week, By-month and By-year rows are the only way out of a day page, so a
     # day nothing was spent on is a dead end without these. Seeded after the
@@ -941,6 +1044,7 @@ def build(conn, days: int, now: datetime | None = None,
             if dimension in breakdowns and not breakdowns[dimension]:
                 breakdowns[dimension] = [_period_stub(key) for key in keys]
 
+    slots = _account_slots(conn)
     tiles = _tiles(merged, total_cost)
     # A period page charges its whole period: the month was paid for whether or
     # not every day of it was worked, and shortening it to the days with
@@ -954,10 +1058,12 @@ def build(conn, days: int, now: datetime | None = None,
         priced_to = min(priced_to, _midnight(_billed_until(now)))
     plan_usd = plans.cost(priced_from, priced_to)
     if plan_usd is not None:
+        plan_nok = plans.cost_nok(priced_from, priced_to, nok, today)
         # First in the row, though it is built last: it needs the span the page
         # covers, which is only known once the records are folded.
         tiles.insert(0, _plan_tile(
-            total_cost, plan_usd, nok, (priced_to - timedelta(days=1)).date(),
+            total_cost, plan_usd,
+            None if plan_nok is None else account_report.total.cost_nok - plan_nok,
             scope.dimension if scope and scope.dimension in SLICE_SCOPES else None,
             _fmt_span(pricing.months_in_span(priced_from, priced_to),
                       _days_between(priced_from, priced_to)),
@@ -970,13 +1076,13 @@ def build(conn, days: int, now: datetime | None = None,
         total_cost=total_cost,
         total_cost_nok=account_report.total.cost_nok,
         nok_enabled=nok.enabled,
-        accounts=_account_rows(account_report, total_cost),
+        accounts=_account_rows(account_report, total_cost, slots),
         tiles=tiles,
         chart_days=[] if scope is not None else axis,
-        series=[] if scope is not None else _chart(merged, axis, accounts),
+        series=[] if scope is not None else _chart(merged, axis, accounts, slots),
         breakdowns=breakdowns,
         machines=sorted({item.machine for item in merged}),
         scope=scope,
         chosen=span is not None,
-        charts=_charts(merged, axis, position_of) if scope is not None else [],
+        charts=_charts(merged, axis, position_of, slots) if scope is not None else [],
     )

@@ -131,7 +131,7 @@ class TestScoping:
             r for r in dashboard.cached_build(app.state.db, 30).breakdowns["project"]
             if r["key"] == "infrastructure"
         )
-        assert f"${row['cost']:,.2f}" in client.get("/project/infrastructure").text
+        assert _total(client.get("/project/infrastructure").text) == pytest.approx(row["cost"], abs=0.006)
 
     def test_a_model_page_carries_that_model_alone(self, client):
         body = client.get("/model/claude-haiku-4-5").text
@@ -141,7 +141,7 @@ class TestScoping:
         """It would be one row, restating the headline."""
         body = client.get("/project/infrastructure").text
         assert "By project" not in body
-        assert "By machine" in body
+        assert "By account" in body
 
     def test_the_range_toggle_narrows_the_page(self, app):
         client = TestClient(app)
@@ -165,9 +165,34 @@ class TestTheTableStack:
         assert body.index("By model") < body.index("By account")
 
     def test_each_table_is_clipped(self, client):
-        """Four stack here, and an all-time day table would otherwise be the page."""
+        """Several stack here, and an all-time day table would otherwise be the page."""
         body = client.get("/project/infrastructure").text
-        assert body.count('class="table-clip"') == len(dashboard.SCOPES) - 1
+        assert body.count('class="table-clip"') == body.count("<h2>By ") > 1
+
+    def test_a_table_with_one_row_is_a_link_under_the_total(self, client):
+        body = client.get(f"/day/{TODAY}").text
+        facts = _facts(body)
+        assert set(facts) == {"tool", "machine", "week", "month", "year"}
+        assert facts["month"] == [f"/month/{TODAY[:7]}?days={dashboard.DEFAULT_RANGE}"]
+        for name in facts:
+            assert f"By {name}<" not in body
+        for name in ("model", "account", "project"):
+            assert f"By {name}<" in body
+
+    def test_an_idle_period_links_every_wider_one(self, client):
+        """Its rows have no spend, and a week over New Year has two of each."""
+        facts = _facts(client.get("/week/2018-12-31").text)
+        assert [link.split("?")[0] for link in facts["month"]] == ["/month/2018-12", "/month/2019-01"]
+        assert [link.split("?")[0] for link in facts["year"]] == ["/year/2018", "/year/2019"]
+
+
+def _facts(body: str) -> dict[str, list[str]]:
+    """The links under a detail page's total, by dimension."""
+    block = re.search(r'<div class="dim facts">(.*?)</div>', body, re.DOTALL)
+    out: dict[str, list[str]] = {}
+    for name, link in re.findall(r'<span>(\w+) <a href="([^"]+)"', block[1] if block else ""):
+        out.setdefault(name, []).append(link.replace("&amp;", "&"))
+    return out
 
 
 def _total(body: str) -> float:
@@ -252,6 +277,8 @@ class TestCharts:
         labels = [t["label"] for t in charts["cost-model"]["traces"]]
         assert len(labels) == dashboard.TRACE_LIMIT + 1
         assert labels[-1] == "Other"
+        folded = [t["folded"] for t in charts["cost-model"]["traces"]]
+        assert folded == [False] * dashboard.TRACE_LIMIT + [True]
 
 
 class TestTheDayPage:
@@ -310,6 +337,29 @@ class TestLinks:
     def test_a_breakdown_row_opens_that_entity(self, client):
         body = client.get("/?by=project").text
         assert f'href="/project/infrastructure?days={dashboard.DEFAULT_RANGE}"' in body
+
+    def test_a_period_page_passes_its_days_on(self, client):
+        """And only to pages that are not periods, which have their own."""
+        body = client.get(f"/day/{TODAY}").text.replace("&amp;", "&")
+        query = f"from={TODAY}&to={TODAY}"
+        links = re.findall(r'href="(/(?:model|account|project|machine|tool)/[^"]*)"', body)
+        assert links
+        assert all(link.endswith(query) for link in links)
+        assert not re.search(r'href="/(?:day|week|month|year)/[^"]*from=', body)
+        page = client.get(f"/project/infrastructure?days=0&{query}").text
+        assert "Clear selection" in page
+        assert _total(page) == pytest.approx(next(
+            row["cost"] for row in dashboard.build(
+                client.app.state.db.connect(), 0,
+                scope=dashboard.Scope("day", TODAY)).breakdowns["project"]
+            if row["key"] == "infrastructure"), abs=0.006)
+
+    def test_one_day_of_an_entity_charts_by_hour(self, client):
+        charts = {c["key"]: c for c in _charts(
+            client.get(f"/project/infrastructure?from={TODAY}&to={TODAY}").text)}
+        calls = charts["calls"]
+        assert len(calls["axis"]) == 24
+        assert [h for h, value in enumerate(calls["traces"][0]["values"]) if value] == [9, 14, 20]
 
     def test_an_account_bar_opens_its_account(self, client):
         body = client.get("/").text

@@ -630,7 +630,7 @@ def account_overview(conn: sqlite3.Connection) -> list[dict]:
 
 
 def account_names(conn: sqlite3.Connection) -> list[dict]:
-    """Every account with records here and the newest label it pushed.
+    """Every account with records here and the newest label it pushed, oldest account first.
 
     The two fields off account_overview that naming an account needs, without
     the totals beside them: that query deduplicates the whole table to sum a
@@ -640,6 +640,9 @@ def account_names(conn: sqlite3.Connection) -> list[dict]:
 
     The label is the newest one that account pushed, as it is there: a person
     who changed their login email has both in the table.
+
+    The order is the one chart colours are given out in, so a new account is
+    last and moves nobody else's.
     """
     rows = conn.execute("""
         SELECT a.account_uuid,
@@ -647,6 +650,8 @@ def account_names(conn: sqlite3.Connection) -> list[dict]:
                  WHERE r.account_uuid = a.account_uuid AND r.account_label IS NOT NULL
               ORDER BY r.ts DESC LIMIT 1)
           FROM (SELECT DISTINCT account_uuid FROM server_records) a
+      ORDER BY (SELECT MIN(r.ts) FROM server_records r WHERE r.account_uuid = a.account_uuid),
+               a.account_uuid
     """).fetchall()
     return [{"account_uuid": row[0], "label": row[1]} for row in rows]
 

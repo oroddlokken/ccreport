@@ -123,10 +123,10 @@
       hooks: { setSelect: [(u) => { if (u.select.width > 0) selectDays(u); }] },
       series: [
         { value: (u, ts) => (ts == null ? "--" : day.format(new Date(ts * 1000))) },
-        ...payload.series.map((s, i) => ({
+        ...payload.series.map((s) => ({
           label: s.account,
-          stroke: COLORS[i % COLORS.length],
-          fill: COLORS[i % COLORS.length] + "22",
+          stroke: COLORS[s.slot % COLORS.length],
+          fill: COLORS[s.slot % COLORS.length] + "22",
           width: 2,
           // Thirty daily points is too dense for markers; the cursor's own
           // hover point still lands on the day under the pointer.

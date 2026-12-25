@@ -6,6 +6,7 @@ its chart legend and <span class="mono">ccreport --server</span>. The records ke
 they arrived with. Save an empty field to go back to it.</p>
 
 {% if accounts %}
+<div class="table-scroll">
 <table>
   <thead>
     <tr>
@@ -37,6 +38,7 @@ they arrived with. Save an empty field to go back to it.</p>
     {% endfor %}
   </tbody>
 </table>
+</div>
 {% else %}
 <p class="dim">No machine has pushed a record yet.</p>
 {% endif %}

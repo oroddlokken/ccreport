@@ -35,11 +35,21 @@
     return (u, values) => values.map((v) => v);
   }
 
+  // An account's colour is its own, "Other" is grey, and anything else takes the
+  // palette in the order the traces come.
+  function hue(trace, i) {
+    if (trace.folded) return INK;
+    return colors[(trace.slot ?? i) % colors.length];
+  }
+
   function draw(spec, box) {
     const xs = spec.axis.map(stamp);
     // A lone series is drawn as bars, except a fill curve: a quota rising over
     // hours is a line, and one machine reporting it is the ordinary case.
     const bars = spec.traces.length === 1 && spec.unit !== "percent";
+    // Half a bucket at each end, or the plot's edges cut the first and last bar
+    // in half. On every chart, so a day is at the same place in all of them.
+    const pad = xs.length > 1 ? (xs[1] - xs[0]) / 2 : 43200;
     const when = spec.axis.some((v) => v.length > 10) ? hourFmt : dayFmt;
     const opts = {
       width: box.clientWidth || 480,
@@ -54,15 +64,22 @@
         { value: (u, ts) => (ts == null ? "--" : when.format(new Date(ts * 1000))) },
         ...spec.traces.map((trace, i) => ({
           label: trace.label,
-          stroke: colors[i % colors.length],
-          fill: colors[i % colors.length] + (bars ? "cc" : "22"),
+          stroke: hue(trace, i),
+          fill: hue(trace, i) + (bars ? "cc" : "22"),
           width: 2,
           paths: bars
             ? uPlot.paths.bars({ size: [0.7, 40], radius: 0.05 })
             : uPlot.paths.spline(),
-          points: { show: false },
+          // One bucket is one point, which a line cannot show.
+          points: { show: !bars && xs.length === 1 },
         })),
       ],
+      scales: {
+        // uPlot widens an axis of one point by years, so that one is fixed.
+        x: { range: (u, min, max) => (xs.length > 1 ? [min - pad, max + pad] : [xs[0] - pad, xs[0] + pad]) },
+        // From zero, as on the dashboard: a bar's height is its value.
+        y: { range: (u, min, max) => [0, max * 1.08 || 1] },
+      },
       axes: [
         { stroke: INK, grid: { stroke: GRID } },
         { stroke: INK, grid: { stroke: GRID }, size: 60, values: tick(spec.unit) },
