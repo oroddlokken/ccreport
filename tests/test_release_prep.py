@@ -300,3 +300,50 @@ class TestWatchPhase:
         assert result.returncode == 0, result.stdout + result.stderr
         assert counter.read_text(encoding="utf-8").strip() == "2"
         assert "All checks passed" in result.stdout
+
+
+class TestCodeHash:
+    """scripts/ci-code-hash decides which code CI does not check again."""
+
+    @pytest.mark.parametrize(
+        ("name", "same"),
+        [
+            ("CHANGELOG.md", True),
+            (".dogcats/issues.jsonl", True),
+            ("code.txt", False),
+            ("docs/CHANGELOG.md", False),
+        ],
+    )
+    def test_only_the_changelog_and_issues_are_left_out(
+        self,
+        remote_and_clone: tuple[Path, Path],
+        name: str,
+        *,
+        same: bool,
+    ) -> None:
+        """Any other changed file gives another hash."""
+        _remote, repo = remote_and_clone
+
+        def commit(path: str) -> None:
+            file = repo / path
+            file.parent.mkdir(parents=True, exist_ok=True)
+            file.write_text("changed\n", encoding="utf-8")
+            git(repo, "add", "-A")
+            git(repo, "commit", "-qm", f"Change {path}")
+
+        def code_hash() -> str:
+            return subprocess.run(
+                [str(SCRIPT.parent / "ci-code-hash")],
+                cwd=repo,
+                env={**os.environ, **_GIT_ENV},
+                capture_output=True,
+                text=True,
+                check=True,
+                timeout=30,
+            ).stdout
+
+        commit("other.txt")
+        before = code_hash()
+        commit(name)
+
+        assert (code_hash() == before) is same

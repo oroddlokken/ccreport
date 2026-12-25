@@ -3,11 +3,15 @@ name: CI
 on:
   push:
     branches: [main]
+    # The checks do not read the issues.
+    paths-ignore: ['.dogcats/**']
   pull_request:
     branches: [main]
 
+# A new push to a pull request cancels its older run. Each push to main has a group of its
+# own and is never cancelled, so every pushed commit gets a result.
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.event_name == 'push' && github.sha || github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -24,6 +28,23 @@ jobs:
           # hatch-vcs reads the version from the tags.
           fetch-depth: 0
 
+      - name: Hash the code
+        id: code
+        run: |
+          hash=$(./scripts/ci-code-hash)
+          echo "hash=$hash" >> "$GITHUB_OUTPUT"
+
+      # The last steps save this when every check has passed. Re-run does not look for it,
+      # so it runs everything.
+      - name: Look for a green run of the same code
+        id: green
+        if: github.run_attempt == 1
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .ci-green
+          key: ci-green-${{ steps.code.outputs.hash }}
+          lookup-only: true
+
       - name: Install uv
         uses: astral-sh/setup-uv@2a39bcff78b189a5800d31cfcf0205c7a3e8381e # v10.4.1
 
@@ -36,12 +57,25 @@ jobs:
         run: uv sync --group dev --frozen
 
       - name: Lint
+        if: steps.green.outputs.cache-hit != 'true'
         run: uvx --from rust-just just lint-all
 
       - name: Test
+        if: steps.green.outputs.cache-hit != 'true'
         run: uv run pytest --timeout 30 -n 8 tests
 
       # Catches a loosened sdist include-list on the pull request that causes
       # it. publish.yml runs the same check, but only once the merge has landed.
       - name: Check sdist
         run: uvx --from rust-just just check-sdist
+
+      - name: Write the marker
+        if: steps.green.outputs.cache-hit != 'true'
+        run: touch .ci-green
+
+      - name: Save the marker
+        if: steps.green.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .ci-green
+          key: ci-green-${{ steps.code.outputs.hash }}

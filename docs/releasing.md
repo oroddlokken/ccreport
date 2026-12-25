@@ -33,6 +33,23 @@ each sets up its own toolchain and pins its own `PYRIGHT_PYTHON_FORCE_VERSION`. 
 one has to be added to the other, or the failure surfaces at release time, when the merge has
 already landed on `main`.
 
+## Code that passed CI is not checked again
+
+When its checks have passed, `ci.yml` saves a marker in the GitHub Actions cache. The key is the
+output of `scripts/ci-code-hash`: a hash of every tracked file except `CHANGELOG.md` and
+`.dogcats/`.
+
+The release pull request changes only `CHANGELOG.md`, so its CI run, the run after the merge and
+`publish.yml` find the marker of the push to `main`, and skip lint and the tests. `just check-sdist`
+always runs. Exclude a file from the hash only when no lint or test reads it.
+
+- Without a marker, everything runs. GitHub deletes a marker that no run has read for 7 days.
+- "Re-run all jobs" does not look for the marker, so it runs everything. A failed rerun does not
+  delete the marker.
+- A run on `main` cannot read a marker that a pull request saved.
+
+A push that changes only `.dogcats/` does not start `ci.yml`.
+
 ## Homebrew formula
 
 `scripts/homebrew-formula.rb.in` is the source of `Formula/ccreport.rb` in the tap repo. Edit the

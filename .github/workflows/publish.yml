@@ -31,6 +31,23 @@ jobs:
           ref: ${{ github.event.pull_request.merge_commit_sha }}
           token: ${{ secrets.GITHUB_TOKEN }}
 
+      - name: Hash the code
+        id: code
+        run: |
+          hash=$(./scripts/ci-code-hash)
+          echo "hash=$hash" >> "$GITHUB_OUTPUT"
+
+      # ci.yml saves this when its checks have passed for the same code. Without it, and on
+      # a rerun, lint and the tests run below.
+      - name: Look for a green run of the same code
+        id: green
+        if: github.run_attempt == 1
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .ci-green
+          key: ci-green-${{ steps.code.outputs.hash }}
+          lookup-only: true
+
       - name: Install uv
         uses: astral-sh/setup-uv@2a39bcff78b189a5800d31cfcf0205c7a3e8381e # v10.4.1
 
@@ -43,9 +60,11 @@ jobs:
       # These checks run ahead of the tag push, which is the first irreversible
       # step: a failure after it would leave vX.Y.Z on origin with no release.
       - name: Lint
+        if: steps.green.outputs.cache-hit != 'true'
         run: uvx --from rust-just just lint-all
 
       - name: Test
+        if: steps.green.outputs.cache-hit != 'true'
         run: uv run pytest --timeout 30 -n 8 tests
 
       - name: Check sdist
