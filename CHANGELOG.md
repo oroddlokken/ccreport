@@ -40,6 +40,7 @@
 
 ### Development
 
+- **CI skips lint and the tests for code that already passed.** A release pull request changes only `CHANGELOG.md`, so a release runs them once on GitHub instead of four times. "Re-run all jobs" still runs everything, and a push that changes only issues starts no run.
 - **`just compare FOLDER` shows variants of a server page side by side**, so you can choose a design by eye. It is read-only, so a click in a panel cannot change the server. `scripts/compare_pages.py` is a copy of a tool from another repo and is not edited here.
 - **`just lint-all` and CI also run ty, pinned to 1.5.0.** Pyright still runs, and `just lint-ty` runs ty alone (closes ccreport-3n9c).
 
