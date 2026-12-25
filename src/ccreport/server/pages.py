@@ -540,13 +540,16 @@ def limit_window(request: Request, window: str, resets_at: float,
 
 
 @router.get("/speed", response_class=HTMLResponse)
-def speed_page(request: Request, days: int = Query(default=dashboard.DEFAULT_RANGE)):
+def speed_page(request: Request, days: int = Query(default=dashboard.DEFAULT_RANGE),
+               account: str = Query(default=""), project: str = Query(default="")):
     """Per-model request latency and output rate, merged across the machines.
+
+    *account* and *project* are names as the other pages show them.
 
     Named above the catch-all for the reason /limits is. Cached through
     `speed.cached_build` on the stamp and local date the index is.
     """
-    view = speed.cached_build(request.app.state.db, days)
+    view = speed.cached_build(request.app.state.db, days, account=account, project=project)
     return templates.TemplateResponse(request, "speed.html", {
         "view": view,
         "min_rate_tokens": speed.MIN_RATE_OUTPUT_TOKENS,

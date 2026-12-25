@@ -11,6 +11,7 @@
 - **Select days on the server dashboard by swiping across the chart, or with two date fields.**
 - **Limits shows the windows running now as tiles**, with how full each one is and when it resets.
 - **The server's project list has a filter field.**
+- **The Speed page can be filtered by account and project.** The filter is in the URL and the range links keep it.
 - **A machine's page has a Retire button** that revokes all its tokens and keeps its records.
 
 ### Changed

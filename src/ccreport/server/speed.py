@@ -62,6 +62,12 @@ class SpeedView:
     groups: list[ModelGroup]
     calls: int
     requests: int
+    account: str = ""
+    """The account the page is filtered to, or "" for every account."""
+    project: str = ""
+    accounts: list[str] = field(default_factory=list)
+    """What the account filter offers."""
+    projects: list[str] = field(default_factory=list)
 
 
 class _Cell:
@@ -127,8 +133,20 @@ def fold(
     return groups
 
 
-def build(conn, days: int, now: datetime | None = None) -> SpeedView:
-    """The speed table for one range toggle, in whole local days like the dashboard's."""
+def _with_chosen(names: list[str], chosen: str) -> list[str]:
+    """*names*, and *chosen* first where a URL named something else.
+
+    Without it the field would show "All" above a table that is filtered.
+    """
+    return names if not chosen or chosen in names else [chosen, *names]
+
+
+def build(conn, days: int, now: datetime | None = None, *,
+          account: str = "", project: str = "") -> SpeedView:
+    """The speed table for one range toggle, in whole local days like the dashboard's.
+
+    *account* and *project* are displayed names, and "" filters nothing.
+    """
     now = now or datetime.now(tz=UTC).astimezone()
     days = days if days in dashboard.RANGES else dashboard.DEFAULT_RANGE
     if days == dashboard.ALL_TIME:
@@ -136,11 +154,10 @@ def build(conn, days: int, now: datetime | None = None) -> SpeedView:
     else:
         start, end = dashboard.range_bounds(days, now)
     labels = dict(conn.execute("SELECT machine_id, label FROM machines").fetchall())
-    groups = fold(
-        reports.load_speed(conn, reports.Filters(since=start, until=end)),
-        reports.load_turns(conn, start.timestamp(), end.timestamp()),
-        labels,
+    filters = reports.Filters(
+        since=start, until=end, account=account or None, project=project or None,
     )
+    groups = fold(reports.load_speed(conn, filters), reports.load_turns(conn, filters), labels)
     return SpeedView(
         days=days,
         start=start.strftime("%Y-%m-%d"),
@@ -148,13 +165,22 @@ def build(conn, days: int, now: datetime | None = None) -> SpeedView:
         groups=groups,
         calls=sum(group.total.calls for group in groups),
         requests=sum(group.total.requests for group in groups),
+        account=account,
+        project=project,
+        accounts=_with_chosen(reports.account_choices(conn), account),
+        projects=_with_chosen(reports.project_choices(conn), project),
     )
 
 
-_CACHE: dashboard.StampCache[SpeedView] = dashboard.StampCache()
+CACHE_MAX = 64
+"""How many views `cached_build` holds. The names come from the URL, so without a
+bound anyone could add entries."""
+
+_CACHE: dashboard.StampCache[SpeedView] = dashboard.StampCache(CACHE_MAX)
 
 
-def cached_build(database: db.Database, days: int, now: datetime | None = None) -> SpeedView:
+def cached_build(database: db.Database, days: int, now: datetime | None = None, *,
+                 account: str = "", project: str = "") -> SpeedView:
     """build(), held against the stamp the dashboard's index is held at.
 
     `db.content_stamp` moves on every file a push replaces, and a file's turns
@@ -164,6 +190,6 @@ def cached_build(database: db.Database, days: int, now: datetime | None = None) 
     now = now or datetime.now(tz=UTC).astimezone()
     days = days if days in dashboard.RANGES else dashboard.DEFAULT_RANGE
     return _CACHE.get(
-        (str(database.path), days), dashboard.cache_stamp(conn, now),
-        lambda: build(conn, days, now),
+        (str(database.path), days, account, project), dashboard.cache_stamp(conn, now),
+        lambda: build(conn, days, now, account=account, project=project),
     )

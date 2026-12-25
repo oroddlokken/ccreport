@@ -21,10 +21,34 @@
     {% for days in ranges %}
     <a class="toggle {% if days == view.days %}on{% endif %}"
        {% if days == view.days %}aria-current="true"{% endif %}
-       href="/speed?days={{ days }}">{{ range_labels[days] }}</a>
+       href="/speed?{{ {'days': days, 'account': view.account, 'project': view.project} | urlencode }}">{{ range_labels[days] }}</a>
     {% endfor %}
+    {% if view.account or view.project %}
+    <a class="toggle clear" href="/speed?days={{ view.days }}">Clear filter</a>
+    {% endif %}
   </span>
 </div>
+
+{% if view.accounts %}
+<form method="get" action="/speed" class="filter">
+  <input type="hidden" name="days" value="{{ view.days }}">
+  <select name="account" aria-label="Account">
+    <option value="">All accounts</option>
+    {% for name in view.accounts %}
+    <option value="{{ name }}" {% if name == view.account %}selected{% endif %}>{{ name }}</option>
+    {% endfor %}
+  </select>
+  {% if view.projects %}
+  <select name="project" aria-label="Project">
+    <option value="">All projects</option>
+    {% for name in view.projects %}
+    <option value="{{ name }}" {% if name == view.project %}selected{% endif %}>{{ name }}</option>
+    {% endfor %}
+  </select>
+  {% endif %}
+  <button type="submit" class="ghost">Show</button>
+</form>
+{% endif %}
 
 {% if view.groups %}
 <section>
@@ -68,7 +92,7 @@
 </section>
 {% else %}
 <section>
-  <p class="dim">No machine has pushed a call in this range.</p>
+  <p class="dim">No machine has pushed a call in this range{% if view.account or view.project %} that matches the filter{% endif %}.</p>
 </section>
 {% endif %}
 
