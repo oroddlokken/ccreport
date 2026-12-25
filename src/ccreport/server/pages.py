@@ -72,8 +72,12 @@ templates.env.globals["asset"] = _asset  # ty: ignore[invalid-assignment]
 
 @router.get("/", response_class=HTMLResponse)
 def index(request: Request, days: int = Query(default=dashboard.DEFAULT_RANGE),
-          by: str = Query(default=""), metric: str = Query(default="")):
+          by: str = Query(default=""), metric: str = Query(default=""),
+          first: str = Query(default="", alias="from"), last: str = Query(default="", alias="to")):
     """The merged spend dashboard.
+
+    *first* and *last* are the days selected on the chart, and replace the range
+    *days* names. `days` stays in the URL as the range to go back to.
 
     *by* and *metric* are which breakdown table and which chart series the page
     opens on. They stay out of `cached_build`'s key, because the view carries
@@ -81,8 +85,10 @@ def index(request: Request, days: int = Query(default=dashboard.DEFAULT_RANGE),
     is where they live so a reload lands on the last click rather than back at
     model and cost.
     """
+    database = request.app.state.db
     view = dashboard.cached_build(
-        request.app.state.db, days, hide_redacted=_hide_redacted(request),
+        database, days, hide_redacted=_hide_redacted(request),
+        span=dashboard.chosen_span(database.connect(), first, last),
     )
     return templates.TemplateResponse(request, "dashboard.html", {
         "view": view,
@@ -543,8 +549,12 @@ def delete_machine(request: Request, machine_id: str, confirm: str = Form("")):
 
 @router.get("/{dimension}/{key:path}", response_class=HTMLResponse)
 def detail(request: Request, dimension: str, key: str,
-           days: int = Query(default=dashboard.DEFAULT_RANGE)):
+           days: int = Query(default=dashboard.DEFAULT_RANGE),
+           first: str = Query(default="", alias="from"), last: str = Query(default="", alias="to")):
     """One entity's page: the same fold, over the records that match it alone.
+
+    *first* and *last* are the days selected on the dashboard's chart, which its
+    links pass on. A period page is its own range and ignores them.
 
     Registered last, so every page above owns its own path and only what none
     of them claimed reaches here. A dimension this server has no breakdown for
@@ -552,7 +562,7 @@ def detail(request: Request, dimension: str, key: str,
 
     Cached through `dashboard.cached_detail`, which invalidates on the same
     push or midnight `cached_build` does and evicts the least recently served
-    entry: one entity per model, project, machine, account, day, week and month
+    entry: one entity per model, project, machine, account, day, week, month and year
     is a key space that grows daily, where the index's is one per range toggle.
 
     A period key the period cannot be keyed on is a 404 for the same reason:
@@ -561,9 +571,11 @@ def detail(request: Request, dimension: str, key: str,
     if dimension not in dashboard.SCOPES:
         raise HTTPException(status_code=404, detail=f"No {dimension} pages.")
     scope = dashboard.Scope(dimension=dimension, key=key)
+    database = request.app.state.db
+    span = None if scope.is_period else dashboard.chosen_span(database.connect(), first, last)
     try:
         view = dashboard.cached_detail(
-            request.app.state.db, days, scope, hide_redacted=_hide_redacted(request),
+            database, days, scope, hide_redacted=_hide_redacted(request), span=span,
         )
     except ValueError as exc:
         raise HTTPException(status_code=404, detail=f"{key} is not a {dimension}.") from exc

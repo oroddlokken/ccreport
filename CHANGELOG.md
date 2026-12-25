@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+### Added
+
+- **Drag across days on the server dashboard's Daily chart to filter the whole page to them.** The total, accounts, tiles and breakdown tables then cover only those days. The dates are in the URL, so you can reload or share the page, and links to a project, model, account or machine keep them. "Clear selection" or a double-click goes back to the full range.
+- **The server has a year breakdown and a page for each year**, such as `/year/2026`. The current year's plan cost is counted to the end of this month.
+
 ### Fixed
 
 - **The server's day page shows work in the right hours on days the clocks change.** After the change, everything on the page was one hour off.
@@ -10,6 +15,7 @@
 
 ### Development
 
+- **`just compare FOLDER` shows variants of a server page side by side**, so you can choose a design by eye. `scripts/compare_pages.py` is a copy of a tool from another repo and is not edited here.
 - **`just lint-all` and CI also run ty, pinned to 1.5.0.** Pyright still runs, and `just lint-ty` runs ty alone (closes ccreport-3n9c).
 
 ## 0.4.2 (2026-12-24)

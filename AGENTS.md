@@ -270,7 +270,7 @@ Detailed calculations: `docs/calculation-reference.md`. Read on demand.
   36,846 records became 269 rows and no drawn number moved. `/limits` is
   registered before the `/{dimension}/{key}` catch-all, and one window's page
   carries the model and the account in the query string: both can hold a slash
-- The month breakdown and the "Value vs plan" tile both price a span through
+- The month and year breakdowns and the "Value vs plan" tile both price a span through
   `dashboard._Plans`, which reads the declared timeline once per render. The
   tile shows wherever a plan is declared; on the `SLICE_SCOPES` pages — model,
   project, machine — the numerator is one part of what the subscription bought
@@ -335,7 +335,7 @@ Detailed calculations: `docs/calculation-reference.md`. Read on demand.
   through `dashboard.cached_detail`, which invalidates on the `content_stamp`
   and local date `cached_build` does but evicts: the index has one entry per
   range toggle, where an entity page has one per model, project, machine,
-  account, day, week and month, and a new day arrives every day
+  account, day, week, month and year, and a new day arrives every day
 - `GET /settings` is the one page under that prefix that stores nothing on the
   server: a cookie (`pages.HIDE_REDACTED_COOKIE`) says whether this browser
   wants redacted spend left out, because which spend a person wants drawn is a
@@ -349,10 +349,21 @@ Detailed calculations: `docs/calculation-reference.md`. Read on demand.
   way — a window is priced from `load_spend`, which stops at five columns and
   carries no project, and hiding a bucket from the page that names its account
   is how you lose the way back
-- The three `dashboard.PERIODS` — day, week, month — are their own range and
+- A drag across the dashboard's Daily chart loads `/?from=…&to=…`, both days
+  included, and the server folds the whole page for them. `dashboard.chosen_span`
+  is the one parser: a pair it cannot use is no selection, and it cuts the span
+  to the days that can have records, because the axis has a column per day.
+  `days` stays in the URL as the range that "Clear selection" goes back to, and
+  the links to entity pages pass the span on. A period page ignores it. These
+  views are in the bounded `_DETAIL_CACHE`, not in the index's
+- A running year's plan is priced to the end of the current month
+  (`dashboard._billed_until`), on its row and its page alike. A month is charged
+  whole because it is billed whole, and the months after this one are not billed
+  yet
+- The four `dashboard.PERIODS` — day, week, month, year — are their own range and
   print no toggle: the span is the page. A day charts by hour, so it is the one
   build that calls `reports.load`; a week and a month chart by day and take
-  `load_grouped`, which folds the hour away. All three widen the ts window by a
+  `load_grouped`, which folds the hour away. All four widen the ts window by a
   day at each end and match `day_key()` afterwards, because `day` is the
   machine's calendar day and a machine on another clock keeps records whose
   instant falls outside this server's day. `period_span` counts the axis over

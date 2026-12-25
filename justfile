@@ -50,6 +50,14 @@ bench:
 serve:
     uv run python -m ccreport.server.fastapi_server --reload
 
+# scripts/compare_pages.py is a copy from ~/git/design and is never edited here;
+# `compare-pages vendor scripts` updates it. An option after FOLDER overrides
+# the defaults, so `--upstream` can name the deployed server instead.
+# show variants of a page of the local server in numbered panels
+[positional-arguments]
+compare FOLDER *ARGS:
+    uv run python scripts/compare_pages.py --upstream http://127.0.0.1:8787 "$@"
+
 # Rebuilds first: the image carries the venv, and a uv.lock change is invisible
 # to `up` on its own. The source is bind-mounted, so an edit needs no rebuild.
 #

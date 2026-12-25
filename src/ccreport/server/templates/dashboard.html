@@ -3,16 +3,21 @@
 <link rel="stylesheet" href="{{ asset('vendor/uPlot.min.css') }}">
 {% endblock %}
 {% block content %}
+{# Added to every link that keeps the days selected on the chart. #}
+{% set span_query = "&from=" ~ view.start ~ "&to=" ~ view.end if view.chosen else "" %}
 
 <div class="range">
   <span class="dim span"><a href="/day/{{ view.start }}" data-day="{{ view.start }}">{{ view.start }}</a> — <a href="/day/{{ view.end }}" data-day="{{ view.end }}">{{ view.end }}</a></span>
   <span class="toggles">
     {% for days in ranges %}
-    <a class="toggle {% if days == view.days %}on{% endif %}"
-       {% if days == view.days %}aria-current="true"{% endif %}
+    <a class="toggle {% if days == view.days and not view.chosen %}on{% endif %}"
+       {% if days == view.days and not view.chosen %}aria-current="true"{% endif %}
        href="/?days={{ days }}&by={{ dimension }}&metric={{ metric }}">{{ range_labels[days] }}</a>
     {% endfor %}
-    <a class="toggle refresh" href="/?days={{ view.days }}&by={{ dimension }}&metric={{ metric }}">Refresh</a>
+    {% if view.chosen %}
+    <a class="toggle clear" href="/?days={{ view.days }}&by={{ dimension }}&metric={{ metric }}">Clear selection</a>
+    {% endif %}
+    <a class="toggle refresh" href="/?days={{ view.days }}{{ span_query }}&by={{ dimension }}&metric={{ metric }}">Refresh</a>
   </span>
 </div>
 
@@ -30,7 +35,7 @@
     {% for row in view.accounts %}
     <div class="account">
       <div class="account-head">
-        <a href="/account/{{ row.account | urlencode }}?days={{ view.days }}">{{ row.account }}</a>
+        <a href="/account/{{ row.account | urlencode }}?days={{ view.days }}{{ span_query }}">{{ row.account }}</a>
         <span class="num" data-usd="{{ row.cost }}">{{ "${:,.2f}".format(row.cost) }}</span>
       </div>
       <div class="track"><div class="fill" style="width: {{ (row.share * 100) | round(1) }}%; background: var(--chart-{{ loop.index0 % 6 + 1 }})"></div></div>
@@ -46,12 +51,12 @@
 
   <section class="chart-box">
     <div class="chart-head">
-      <h2>Daily</h2>
+      <h2>Daily <span class="dim hint-drag">Drag across days to filter the page</span></h2>
       <span class="toggles">
         {% for name in metrics %}
         <a class="toggle metric {% if name == metric %}on{% endif %}" data-metric="{{ name }}"
            {% if name == metric %}aria-current="true"{% endif %}
-           href="/?days={{ view.days }}&by={{ dimension }}&metric={{ name }}">{{ name | capitalize }}</a>
+           href="/?days={{ view.days }}{{ span_query }}&by={{ dimension }}&metric={{ name }}">{{ name | capitalize }}</a>
         {% endfor %}
       </span>
     </div>
@@ -76,7 +81,7 @@
       {% for name in dimensions %}
       <a class="toggle dimension {% if name == dimension %}on{% endif %}" data-dimension="{{ name }}"
          {% if name == dimension %}aria-current="true"{% endif %}
-         href="/?days={{ view.days }}&by={{ name }}&metric={{ metric }}">{{ name }}</a>
+         href="/?days={{ view.days }}{{ span_query }}&by={{ name }}&metric={{ metric }}">{{ name }}</a>
       {% endfor %}
     </span>
   </div>

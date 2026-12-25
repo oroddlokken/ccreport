@@ -36,10 +36,10 @@ DEFAULT_RANGE = ALL_TIME
 EMPTY_SPAN_DAYS = 30
 """How wide all-time is when there is nothing stored to measure it from."""
 
-DIMENSIONS = ("model", "tool", "day", "week", "month", "project", "machine")
+DIMENSIONS = ("model", "tool", "day", "week", "month", "year", "project", "machine")
 """What the breakdown table switches between. Same columns throughout.
 
-The three periods run day, week, month so a row leads to the page one step
+The periods run day, week, month, year so a row leads to the page one step
 wider than the row above it."""
 
 METRICS = ("cost", "tokens")
@@ -51,7 +51,7 @@ One more than the dashboard's tabs: the accounts have a column of their own
 there rather than a table. Model leads, because which model was billed is the
 first question a page about one project or one day is opened with."""
 
-PERIODS = ("day", "week", "month")
+PERIODS = ("day", "week", "month", "year")
 """The scopes that are a span of time rather than something spending over one.
 Each is its own range: the toggle cannot widen a page that is about one week."""
 
@@ -116,6 +116,9 @@ def _period_dates(dimension: str, key: str) -> tuple[date, date]:
     date it contains and opens on that date's Monday, so the seven URLs of one
     week all draw it.
     """
+    if dimension == "year":
+        first = date.fromisoformat(f"{key}-01-01")
+        return first, first.replace(year=first.year + 1)
     if dimension == "month":
         first = date.fromisoformat(f"{key}-01")
         return first, (first.replace(day=28) + timedelta(days=4)).replace(day=1)
@@ -142,16 +145,47 @@ def period_span(dimension: str, key: str) -> tuple[datetime, datetime, list[str]
 def containing_periods(dimension: str, key: str) -> dict[str, list[str]]:
     """The wider periods one period page sits inside, per dimension.
 
-    A week is listed under both months it touches, since neither of them holds
-    all of it. A month has nothing wider and answers with an empty map.
+    A week is listed under both months and both years it touches, since neither
+    of them holds all of it. A year has nothing wider and answers with an empty
+    map.
     """
     if dimension == "day":
-        return {"week": [week_key(key)], "month": [key[:7]]}
+        return {"week": [week_key(key)], "month": [key[:7]], "year": [key[:4]]}
     if dimension == "week":
         first, stop = _period_dates("week", key)
-        months = dict.fromkeys([first.isoformat()[:7], (stop - timedelta(days=1)).isoformat()[:7]])
-        return {"month": list(months)}
+        ends = first.isoformat(), (stop - timedelta(days=1)).isoformat()
+        return {"month": list(dict.fromkeys(end[:7] for end in ends)),
+                "year": list(dict.fromkeys(end[:4] for end in ends))}
+    if dimension == "month":
+        return {"year": [key[:4]]}
     return {}
+
+
+def _billed_until(now: datetime) -> date:
+    """The first day after the month *now* is in: how far a year's plan is priced.
+
+    A plan is billed a month at a time, so the running month is paid for in full
+    and the months after it are not. Priced to 31 December, a year in January
+    would compare one month of spend with twelve months of subscription.
+    """
+    return (now.astimezone().date().replace(day=28) + timedelta(days=4)).replace(day=1)
+
+
+def chosen_span(conn, first: str, last: str, now: datetime | None = None) -> tuple[date, date] | None:
+    """The days a from/to pair selects, both included, or None where it selects none.
+
+    None is also the answer for a date that does not parse, as an unknown `days`
+    falls back to the default range. A reversed pair is put in order. The span is
+    cut to the days the server can have records on, because the chart has a
+    column for each day and the URL can name any two dates.
+    """
+    try:
+        low, high = sorted((date.fromisoformat(first), date.fromisoformat(last)))
+    except ValueError:
+        return None
+    start, end = all_time_bounds(db.oldest_record_ts(conn), now or datetime.now(tz=UTC))
+    low, high = max(low, start.date()), min(high, end.date() - timedelta(days=1))
+    return (low, high) if low <= high else None
 
 
 def _period_stub(key: str) -> dict:
@@ -248,6 +282,8 @@ class Dashboard:
     breakdowns: dict[str, list[dict]]
     machines: list[str]
     scope: Scope | None = None
+    chosen: bool = False
+    """Whether start..end was selected by date, in place of the *days* range."""
     charts: list[Chart] = field(default_factory=list)
     """Empty on the whole-server page, which has one chart and a toggle."""
 
@@ -490,6 +526,7 @@ _DIMENSION_KEYS = {
     "day": lambda item: item.record.day_key(),
     "week": lambda item: week_key(item.record.day_key()),
     "month": lambda item: item.record.day_key()[:7],
+    "year": lambda item: item.record.day_key()[:4],
     "project": lambda item: item.record.project,
     "machine": lambda item: item.machine,
 }
@@ -595,18 +632,21 @@ def breakdown(merged: list[reports.MergedRecord], dimension: str,
     ]
 
 
-def _month_bounds(key: str) -> tuple[datetime, datetime]:
-    """A YYYY-MM key as the UTC instants its month opens and closes on.
+def _plan_bounds(dimension: str, key: str, now: datetime) -> tuple[datetime, datetime]:
+    """The UTC instants a month or year row's plan is priced between.
 
     UTC rather than the server's zone, because the timeline's own dates are
     read as UTC. Both ends move together, so a month is a whole month wherever
     the server sits — what it must not be is 31 days on one clock and 31 days
     minus an offset on the other, which is what mixing the two would give.
+
+    A year still running stops at `_billed_until`.
     """
-    year, month = (int(part) for part in key.split("-"))
-    start = datetime(year, month, 1, tzinfo=UTC)
-    end = datetime(year + (month == 12), (month % 12) + 1, 1, tzinfo=UTC)
-    return start, end
+    first, stop = _period_dates(dimension, key)
+    if dimension == "year":
+        stop = min(stop, _billed_until(now))
+    return (datetime.combine(first, time.min, tzinfo=UTC),
+            datetime.combine(stop, time.min, tzinfo=UTC))
 
 
 class _Plans:
@@ -723,11 +763,13 @@ _CACHE: StampCache[Dashboard] = StampCache()
 
 
 def cached_build(database: db.Database, days: int, now: datetime | None = None,
-                 hide_redacted: bool = False) -> Dashboard:
+                 hide_redacted: bool = False,
+                 span: tuple[date, date] | None = None) -> Dashboard:
     """build(), reusing the last one until a push or a new day invalidates it.
 
     One entry per (database, range toggle, preference), so the whole cache is
-    twice as many entries as RANGES has per server.
+    twice as many entries as RANGES has per server. A *span* has as many values
+    as there are pairs of days, so those views go in the bounded cache.
 
     Keyed on the database path and not on the range alone, because a process
     can hold more than one — every server test does — and two empty databases
@@ -738,9 +780,10 @@ def cached_build(database: db.Database, days: int, now: datetime | None = None,
     conn = database.connect()
     now = now or datetime.now(tz=UTC).astimezone()
     days = days if days in RANGES else DEFAULT_RANGE
-    return _CACHE.get(
-        (str(database.path), days, hide_redacted), cache_stamp(conn, now),
-        lambda: build(conn, days, now, hide_redacted=hide_redacted),
+    cache = _CACHE if span is None else _DETAIL_CACHE
+    return cache.get(
+        (str(database.path), days, hide_redacted, span), cache_stamp(conn, now),
+        lambda: build(conn, days, now, hide_redacted=hide_redacted, span=span),
     )
 
 
@@ -759,13 +802,14 @@ _DETAIL_CACHE: StampCache[Dashboard] = StampCache(DETAIL_CACHE_MAX)
 
 
 def cached_detail(database: db.Database, days: int, scope: Scope,
-                  now: datetime | None = None, hide_redacted: bool = False) -> Dashboard:
+                  now: datetime | None = None, hide_redacted: bool = False,
+                  span: tuple[date, date] | None = None) -> Dashboard:
     """One entity's page, held the way `cached_build` holds the index.
 
     Bounded, where `cached_build` needs no bound. Its key space is one entry
     per range toggle per server; this one is one per model, project, machine,
-    account, day, week and month the server holds, and a new day arrives every
-    day.
+    account, day, week, month and year the server holds, and a new day arrives
+    every day.
 
     Raises whatever `build` raises -- a period key that is not a date is a
     ValueError, and nothing is stored for it.
@@ -774,9 +818,9 @@ def cached_detail(database: db.Database, days: int, scope: Scope,
     now = now or datetime.now(tz=UTC).astimezone()
     days = days if days in RANGES else DEFAULT_RANGE
     return _DETAIL_CACHE.get(
-        (str(database.path), days, scope.dimension, scope.key, hide_redacted),
+        (str(database.path), days, scope.dimension, scope.key, hide_redacted, span),
         cache_stamp(conn, now),
-        lambda: build(conn, days, now, scope=scope, hide_redacted=hide_redacted),
+        lambda: build(conn, days, now, scope=scope, hide_redacted=hide_redacted, span=span),
     )
 
 
@@ -809,12 +853,18 @@ def _visible(merged: list[reports.MergedRecord], hide_redacted: bool) -> list[re
 
 
 def build(conn, days: int, now: datetime | None = None,
-          scope: Scope | None = None, hide_redacted: bool = False) -> Dashboard:
+          scope: Scope | None = None, hide_redacted: bool = False,
+          span: tuple[date, date] | None = None) -> Dashboard:
     """Everything the page shows, for one range toggle and one scope.
 
     With a *scope* the same fold runs over the records that match it alone, and
     the page gains the four charts. A period scope is its own range: the toggle
-    cannot widen a page that is about one day, one week or one month.
+    cannot widen a page that is about one day, week, month or year.
+
+    *span* is the first and last day selected on the chart, as `chosen_span`
+    returns them. It replaces the range *days* names, and a period scope ignores
+    it. Its records are matched on their own calendar day, as a period page's
+    are, so selecting one day gives the total /day has for it.
 
     *hide_redacted* leaves out every record a restricted machine stripped the
     project from, which the totals, the account rows and the charts all lose
@@ -827,23 +877,28 @@ def build(conn, days: int, now: datetime | None = None,
     now = now or datetime.now(tz=UTC).astimezone()
     days = days if days in RANGES else DEFAULT_RANGE
     if scope is not None and scope.is_period:
+        span = None
         hourly = scope.dimension == "day"
         start, end, day_axis = period_span(scope.dimension, scope.key)
         merged = _visible(_period_records(conn, start, end, set(day_axis), hourly), hide_redacted)
         axis = _hour_axis(scope.key) if hourly else day_axis
         position_of = _hour_position(day_axis[0]) if hourly else _day_position(axis)
     else:
-        if days == ALL_TIME:
+        if span is not None:
+            start, end = _midnight(span[0]), _midnight(span[1] + timedelta(days=1))
+        elif days == ALL_TIME:
             start, end = all_time_bounds(db.oldest_record_ts(conn), now)
         else:
             start, end = range_bounds(days, now)
+        axis = _day_axis(start, _days_between(start, end))
         merged = _visible(
-            reports.load_grouped(conn, reports.Filters(since=start, until=end)), hide_redacted,
+            _period_records(conn, start, end, set(axis), hourly=False) if span is not None
+            else reports.load_grouped(conn, reports.Filters(since=start, until=end)),
+            hide_redacted,
         )
         if scope is not None:
             key_of = _DIMENSION_KEYS[scope.dimension]
             merged = [item for item in merged if str(key_of(item)) == scope.key]
-        axis = _day_axis(start, _days_between(start, end))
         if scope is not None:
             axis = _covered_axis(axis, merged)
         position_of = _day_position(axis)
@@ -863,20 +918,21 @@ def build(conn, days: int, now: datetime | None = None,
     # them, including an account that spent nothing over the span.
     plans = _Plans(conn, {scope.key} if scope is not None
                    and scope.dimension == "account" else None)
-    for row in breakdowns.get("month", []):
-        opens, closes = _month_bounds(row["key"])
+    for dimension, row in [(name, row) for name in ("month", "year")
+                           for row in breakdowns.get(name, [])]:
+        opens, closes = _plan_bounds(dimension, row["key"], now)
         usd = plans.cost(opens, closes)
         if usd is not None:
             row["plan_usd"] = usd
             row["plan_multiple"] = (row["cost"] / usd) if usd > 0 else 0.0
             row["plan_saved"] = row["cost"] - usd
-            # The month's own last day, as its records converted at their own
+            # The row's own last day, as its records converted at their own
             # Oslo dates: a row's kroner must not be read off today's rate.
             row["plan_saved_nok"] = _in_nok(
                 row["plan_saved"], nok, (closes - timedelta(days=1)).date(),
             )
 
-    # The By-week and By-month rows are the only way out of a day page, so a
+    # The By-week, By-month and By-year rows are the only way out of a day page, so a
     # day nothing was spent on is a dead end without these. Seeded after the
     # plan columns above, so a stub month draws the dash rather than a whole
     # subscription charged against no spend.
@@ -894,6 +950,8 @@ def build(conn, days: int, now: datetime | None = None,
         (start, end) if scope is None or scope.is_period
         else _active_span(merged, start, end)
     )
+    if scope is not None and scope.dimension == "year":
+        priced_to = min(priced_to, _midnight(_billed_until(now)))
     plan_usd = plans.cost(priced_from, priced_to)
     if plan_usd is not None:
         # First in the row, though it is built last: it needs the span the page
@@ -919,5 +977,6 @@ def build(conn, days: int, now: datetime | None = None,
         breakdowns=breakdowns,
         machines=sorted({item.machine for item in merged}),
         scope=scope,
+        chosen=span is not None,
         charts=_charts(merged, axis, position_of) if scope is not None else [],
     )
