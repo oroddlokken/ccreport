@@ -29,6 +29,7 @@
 ### Fixed
 
 - **A quota that Claude resets early starts a new row** in `ccreport limits` and on the server. The status line's pace, `ccu`'s and the week's cost count from the reset too.
+- **TOTAL in `ccreport project` and `ccreport session` covers everything**, not only the rows shown. A row such as `123 other projects` has the rest, and the percentages are of the whole. This applies with `--server` too.
 - **The server refuses forms sent from other sites.** A script that posts to one of its pages has to send `Origin` with the server's address. Pushes and pulls are not affected.
 - **Text fields have visible borders**, and table and page headers line up with what is under them.
 - **"Value vs plan" no longer shows more kroner saved than the total**, and a month or year that is only partly on the page is compared with the plan for those days.

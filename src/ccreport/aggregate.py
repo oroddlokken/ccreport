@@ -366,14 +366,43 @@ class ReportRows:
 
     rows: list[Row]
     total: AggBucket
-    """Summed over the rows shown, which is what the TOTAL line reports."""
+    """Summed over the rows shown, which the average of those rows divides."""
     n_all: int
     """How many buckets there were before a limit cut any. Equals len(rows)
     for the reports that take no limit."""
     all_total: AggBucket
-    """Summed over every bucket, limit or no limit. The project and session
-    reports print an average across all of them under the top-N average, and
-    the two differ by exactly this."""
+    """Summed over every bucket, limit or no limit: what the TOTAL line reports,
+    and what the average across all of them divides."""
+
+    @property
+    def n_hidden(self) -> int:
+        """How many buckets a limit cut."""
+        return self.n_all - len(self.rows)
+
+    def hidden(self) -> AggBucket:
+        """What the buckets that a limit cut add up to.
+
+        The difference of the two totals rather than a third sum, because a
+        server that predates this sends the two. A bucket does not count its
+        estimated records, so one in either total marks this one. The models
+        are left out: a difference of costs cannot say which model was free.
+        """
+        every, shown = self.all_total, self.total
+        return AggBucket(
+            tokens=TokenCounts(
+                input=every.tokens.input - shown.tokens.input,
+                output=every.tokens.output - shown.tokens.output,
+                cache_create=every.tokens.cache_create - shown.tokens.cache_create,
+                cache_read=every.tokens.cache_read - shown.tokens.cache_read,
+                cache_create_1h=every.tokens.cache_create_1h - shown.tokens.cache_create_1h,
+            ),
+            # Never below zero: two sums of the same costs can differ in the last digit.
+            cost=max(0.0, every.cost - shown.cost),
+            cost_nok=max(0.0, every.cost_nok - shown.cost_nok),
+            nok_estimated=every.nok_estimated,
+            count=every.count - shown.count,
+            unpriced_count=every.unpriced_count - shown.unpriced_count,
+        )
 
 
 @dataclass(frozen=True)

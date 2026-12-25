@@ -11,11 +11,13 @@ because a fixture exercises one path only.
 from __future__ import annotations
 
 import datetime as dt
+import io
 import time
 from pathlib import Path
 
 import pytest
 import report_fixture as fx
+from rich.console import Console
 
 from ccreport import aggregate
 from ccreport import ccreport as ccr
@@ -172,6 +174,60 @@ class TestProjectRows:
         report = aggregate.project_rows(corpus, nok, limit=None)
         assert len(report.rows) == report.n_all == 4
         assert report.total.cost == pytest.approx(report.all_total.cost)
+
+
+class TestWhatALimitCuts:
+    """The project and session tables have a row for it, so TOTAL covers everything."""
+
+    KINDS = pytest.mark.parametrize(("kind", "noun", "n_all"), [
+        ("project", "project", 4), ("session", "session", 5)])
+
+    @staticmethod
+    def _table(kind, records, nok, limit, width=fx.WIDE) -> list[str]:
+        """The lines of one rendered table."""
+        buf = io.StringIO()
+        with pytest.MonkeyPatch.context() as patch:
+            patch.setattr(ccr, "console", Console(file=buf, width=width, no_color=True))
+            getattr(ccr, f"report_{kind}")(records, limit=limit, nok=nok)
+        return buf.getvalue().splitlines()
+
+    @staticmethod
+    def _cells(lines: list[str], label: str) -> list[str]:
+        [line] = [line for line in lines if label in line]
+        return [cell.strip() for cell in line.strip("│").split("│")]
+
+    @KINDS
+    def test_the_hidden_row_and_the_shown_ones_add_up(self, corpus, nok, kind, noun, n_all):
+        report = getattr(aggregate, f"{kind}_rows")(corpus, nok, limit=2)
+        hidden, every = report.hidden(), report.all_total
+        assert report.n_hidden == n_all - 2
+        assert report.total.cost + hidden.cost == pytest.approx(every.cost)
+        assert report.total.cost_nok + hidden.cost_nok == pytest.approx(every.cost_nok)
+        assert report.total.tokens.total + hidden.tokens.total == every.tokens.total
+        assert report.total.count + hidden.count == every.count
+
+    @KINDS
+    @pytest.mark.parametrize("width", [fx.WIDE, fx.NARROW])
+    def test_the_total_is_the_same_with_and_without_a_limit(
+        self, corpus, nok, kind, noun, n_all, width,
+    ):
+        cut = self._table(kind, corpus, nok, 2, width)
+        whole = self._table(kind, corpus, nok, None, width)
+        assert self._cells(cut, "TOTAL") == self._cells(whole, "TOTAL")
+        assert self._cells(cut, f"{n_all - 2} other {noun}s")
+
+    def test_the_total_is_that_of_the_daily_report(self, corpus, nok):
+        daily = aggregate.daily_rows(corpus, nok).total
+        report = aggregate.project_rows(corpus, nok, limit=2)
+        assert report.all_total.cost == pytest.approx(daily.cost)
+        assert report.all_total.count == daily.count
+        assert report.all_total.tokens == daily.tokens
+
+    @KINDS
+    def test_nothing_cut_means_no_row(self, corpus, nok, kind, noun, n_all):
+        assert not [line for line in self._table(kind, corpus, nok, n_all) if " other " in line]
+        [line] = [line for line in self._table(kind, corpus, nok, n_all - 1) if " other " in line]
+        assert f"1 other {noun} " in line
 
 
 class TestAccountRows:
