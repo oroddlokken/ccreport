@@ -239,7 +239,9 @@ Detailed calculations: `docs/calculation-reference.md`. Read on demand.
   `python -m ccreport.push`, whose `run_once` pulls by default — one round trip
   rather than the separate `pull_next_at` gate the epic first sketched. The
   session table is the one `-A` cannot merge and says so; `--json` is this
-  machine's records whatever `-A` says, since an entry there is one API call
+  machine's records whatever `-A` says, since an entry there is one API call.
+  `model -A --json` is the exception: it adds the pulled rows, and every
+  entry there has `pulled` and its number of `calls`
 - The Extra column is the only real money in a window report; everything else
   there is an API-price valuation. Its series is `extra_usage_snapshots`,
   cumulative dollars within a billing month, written by slow status-line renders

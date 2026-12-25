@@ -16,6 +16,7 @@ from collections.abc import Callable, Generator, Sequence
 from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
+from itertools import chain
 from pathlib import Path
 from typing import Any, NamedTuple
 
@@ -1334,8 +1335,13 @@ def render_session(report: ReportRows, limit: int | None = 20, *, nok: NokCtx) -
     _print_report(table)
 
 
-def _json_entry(rec: UsageRecord, nok: NokCtx) -> dict[str, Any]:
-    """One record as the object --json prints for it."""
+def _json_entry(rec: UsageRecord, nok: NokCtx, *, pulled: bool | None = None) -> dict[str, Any]:
+    """One record as the object --json prints for it.
+
+    *pulled* is None except where the output has other machines' rows too. Each
+    entry then says whether it is one, and how many calls it stands for: a pulled
+    row is one day of one model, and an archived one a day of a session.
+    """
     cost = record_cost(rec)
     entry: dict[str, Any] = {
         "message_id": rec.message_id,
@@ -1357,6 +1363,8 @@ def _json_entry(rec: UsageRecord, nok: NokCtx) -> dict[str, Any]:
         "total_tokens": rec.tokens.total,
         "cost_usd": round(cost, 6),
     }
+    if pulled is not None:
+        entry |= {"pulled": pulled, "calls": rec.count}
     if not rec.is_priced():
         entry["cost_usd"] = None
         return entry
@@ -1369,8 +1377,12 @@ def _json_entry(rec: UsageRecord, nok: NokCtx) -> dict[str, Any]:
     return entry
 
 
-def report_json(records: list[UsageRecord], *, nok: NokCtx) -> None:
-    """Output all records as JSON for programmatic use.
+def report_json(
+    records: list[UsageRecord], *, nok: NokCtx, pulled: Sequence[UsageRecord] | None = None,
+) -> None:
+    """Output all records as JSON for programmatic use, then the *pulled* ones.
+
+    With *pulled*, even an empty one, every entry has `pulled` and `calls`.
 
     Emitted one record at a time. Collecting the entries into a list and
     handing that to json.dumps held a 12-key dict per record alongside the
@@ -1382,10 +1394,12 @@ def report_json(records: list[UsageRecord], *, nok: NokCtx) -> None:
     """
     out = sys.stdout
     out.write("[")
-    for i, rec in enumerate(records):
+    n_local = len(records)
+    for i, rec in enumerate(chain(records, pulled or ())):
+        entry = _json_entry(rec, nok, pulled=None if pulled is None else i >= n_local)
         out.write(",\n" if i else "\n")
-        out.write("  " + json.dumps(_json_entry(rec, nok), indent=2).replace("\n", "\n  "))
-    out.write("\n]\n" if records else "]\n")
+        out.write("  " + json.dumps(entry, indent=2).replace("\n", "\n  "))
+    out.write("\n]\n" if records or pulled else "]\n")
 
 
 _REMOTE_KINDS = {
@@ -1899,7 +1913,7 @@ def cmd_push(args) -> None:
         sys.exit(1)
 
 
-REMOTE_MODEL = "<remote>"
+REMOTE_MODEL = "<no model>"
 """The model of a day row that was pulled before protocol 7, which has none. The
 next pull replaces the row with one per model."""
 
@@ -3778,9 +3792,10 @@ def _run_local_report(args: argparse.Namespace, run: startup.ReportRun, *, inter
         print("⚠ Some dates lack exchange rate data; NOK values are partial.", file=sys.stderr)
 
     if wants_json:
-        # This machine's records alone, whatever -A says: an entry here is one
-        # API call, and a pulled row is a day of somebody else's.
-        report_json(local, nok=nok)
+        # This machine's records alone, except in the model report: under -A that
+        # one adds the pulled rows, marked, so that both its forms have one total.
+        pulled = remote.records if merge_all and args.command == "model" else None
+        report_json(local, nok=nok, pulled=pulled)
         _print_import_diagnostics(import_notes)
         return 0
 
@@ -3819,6 +3834,13 @@ def _render_local_report(
         if note:
             console.print(note)
 
+    def _models() -> None:
+        render_usage_split(aggregate.model_rows(records, nok), "Models", "Model", nok=nok)
+        if merge_all and any(r.model == REMOTE_MODEL for r in remote.records):
+            console.print(Text(
+                f"{REMOTE_MODEL} is spend that was pulled without its model. "
+                "`ccreport server pull` fetches it again.", style="dim"))
+
     if command == "daily":
         # args.models covers `ccreport -m daily`, where -m lands on the top-level parser.
         report_daily(records, breakdown=args.breakdown or args.models, nok=nok)
@@ -3838,11 +3860,7 @@ def _render_local_report(
         report_account(records, nok=nok)
         _note()
     elif command == "model":
-        render_usage_split(aggregate.model_rows(local, nok), "Models", "Model", nok=nok)
-        if merge_all and remote.records:
-            console.print(
-                "[dim]The model report shows this machine alone, with -A too.[/dim]"
-            )
+        _models()
     elif command == "tool":
         render_usage_split(aggregate.tool_rows(records, nok), "Tools", "Tool", nok=nok)
     else:
@@ -3860,11 +3878,7 @@ def _render_local_report(
         if _accounts_worth_showing(records):
             report_account(records, nok=nok)
         if external_tools:
-            render_usage_split(aggregate.model_rows(local, nok), "Models", "Model", nok=nok)
-            if merge_all and remote.records:
-                console.print(
-                    "[dim]The model report shows this machine alone, with -A too.[/dim]"
-                )
+            _models()
             if len({r.source for r in records}) > 1:
                 render_usage_split(aggregate.tool_rows(records, nok), "Tools", "Tool", nok=nok)
 
