@@ -85,6 +85,8 @@ class WindowGroup:
 class RunningWindow:
     """One tile: a window that had not reset when the page was built."""
 
+    window: str
+    account: str
     label: str
     used_pct: float
     resets_at: float
@@ -332,7 +334,7 @@ RUNNING_SPAN = timedelta(days=8)
 """How far back a running window can have a reading: the longest one is a week."""
 
 
-def _running(conn, now: datetime) -> list[RunningWindow]:
+def running_windows(conn, now: datetime) -> list[RunningWindow]:
     """The windows that have not reset, whatever range the page is on.
 
     One per account, window and model. A plan change or an early reset cuts a window in stretches,
@@ -354,6 +356,8 @@ def _running(conn, now: datetime) -> list[RunningWindow]:
     ordered = sorted(latest.values(), key=lambda pair: (windows.instance_order(pair[1])[0], pair[0]))
     return [
         RunningWindow(
+            window=instance.window,
+            account=account,
             label=" · ".join(filter(None, (
                 windows.LIMIT_WINDOW_LABELS.get(instance.window, instance.window),
                 instance.model, account,
@@ -388,7 +392,7 @@ def build(conn, days: int, now: datetime | None = None) -> LimitsView:
         days=days,
         start=start.strftime("%Y-%m-%d"),
         end=(end - timedelta(days=1)).strftime("%Y-%m-%d"),
-        running=_running(conn, now),
+        running=running_windows(conn, now),
         groups=[
             WindowGroup(
                 window=window,

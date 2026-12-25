@@ -7,6 +7,8 @@
 {# Added to every link that keeps the days selected on the chart. #}
 {% set span_query = "&from=" ~ view.start ~ "&to=" ~ view.end if view.chosen else "" %}
 
+{% include "_today.html" %}
+
 <div class="range">
   <span class="dim span"><a href="/day/{{ view.start }}" data-day="{{ view.start }}">{{ view.start }}</a> — <a href="/day/{{ view.end }}" data-day="{{ view.end }}">{{ view.end }}</a></span>
   <span class="toggles">

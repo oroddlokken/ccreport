@@ -22,7 +22,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 
 from ccreport import tier_timeline
-from ccreport.server import dashboard, db, limits, reports, speed, tokens
+from ccreport.server import dashboard, db, limits, reports, speed, today, tokens
 
 router = APIRouter(tags=["pages"])
 
@@ -94,6 +94,8 @@ def index(request: Request, days: int = Query(default=dashboard.DEFAULT_RANGE),
     )
     return templates.TemplateResponse(request, "dashboard.html", {
         "view": view,
+        "today": today.cached_build(database, hide_redacted=_hide_redacted(request)),
+        "now": time.time(),
         "ranges": dashboard.RANGES,
         "range_labels": dashboard.RANGE_LABELS,
         "dimensions": dashboard.DIMENSIONS,

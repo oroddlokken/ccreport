@@ -4,6 +4,7 @@
 
 ### Added
 
+- **The server dashboard has a Today panel at the top**, with today's spend against your average day, the spend by hour, the top projects and the running limits.
 - **Drag across days on the server dashboard's Daily chart to filter the whole page to them.** The total, accounts, tiles and breakdown tables then cover only those days. The dates are in the URL, so you can reload or share the page, and links to a project, model, account or machine keep them. "Clear selection" or a double-click goes back to the full range.
 - **The server has a year breakdown and a page for each year**, such as `/year/2026`. The current year's plan cost is counted to the end of this month.
 - **Day, week, month and year pages link to the previous and next one.** Project, model, account and machine links on them open for the same dates.

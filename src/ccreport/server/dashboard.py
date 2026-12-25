@@ -74,6 +74,11 @@ def _midnight(day: date) -> datetime:
     return datetime.combine(day, time.min).astimezone()
 
 
+def day_bounds(first: date, last: date) -> tuple[datetime, datetime]:
+    """The half-open span of *first* to *last*, both days included, in this server's clock."""
+    return _midnight(first), _midnight(last + timedelta(days=1))
+
+
 def _days_between(start: datetime, end: datetime) -> int:
     """How many calendar days two midnights are apart.
 
@@ -541,7 +546,7 @@ def _day_position(axis: list[str]):
     return lambda item: index.get(item.record.day_key())
 
 
-def _hour_position(day: str):
+def hour_position(day: str):
     """The hour a record has on one day of this server's clock, or None on another day.
 
     Read off the clock and not counted from midnight: a day that daylight saving
@@ -1024,10 +1029,10 @@ def build(conn, days: int, now: datetime | None = None,
         start, end, day_axis = period_span(scope.dimension, scope.key)
         merged = _visible(_period_records(conn, start, end, set(day_axis), hourly), hide_redacted)
         axis = _hour_axis(scope.key) if hourly else day_axis
-        position_of = _hour_position(day_axis[0]) if hourly else _day_position(axis)
+        position_of = hour_position(day_axis[0]) if hourly else _day_position(axis)
     else:
         if span is not None:
-            start, end = _midnight(span[0]), _midnight(span[1] + timedelta(days=1))
+            start, end = day_bounds(*span)
         elif days == ALL_TIME:
             start, end = all_time_bounds(db.oldest_record_ts(conn), now)
         else:
@@ -1045,7 +1050,7 @@ def build(conn, days: int, now: datetime | None = None,
             key_of = _DIMENSION_KEYS[scope.dimension]
             merged = [item for item in merged if str(key_of(item)) == scope.key]
         if hourly:
-            position_of, axis = _hour_position(axis[0]), _hour_axis(axis[0])
+            position_of, axis = hour_position(axis[0]), _hour_axis(axis[0])
         else:
             if scope is not None:
                 axis = _covered_axis(axis, merged)
