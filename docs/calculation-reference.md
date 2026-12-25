@@ -1872,6 +1872,13 @@ deduped on uuid, first rowid wins. Every call is counted, timed or not, so a row
 can say what share of its calls was measured. Archived sums have no server-side
 counterpart, so every figure on the page is a median.
 
+`?account=` and `?project=` take the displayed name. Calls are filtered by
+`reports.Filters`, before the dedup. A stored turn has no project, so
+`reports.load_turns` keeps the turns whose file has a matching record under the
+same account. `scan.parse_jsonl` gives every record of a Claude log one project,
+so the match is exact. A withheld project name is NULL on the records, so neither
+its calls nor its turns match a project.
+
 ---
 
 ## 11. Codex Usage

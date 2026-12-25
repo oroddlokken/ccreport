@@ -503,21 +503,38 @@ def load_speed(conn: sqlite3.Connection, filters: Filters | None = None) -> list
 
 
 def load_turns(
-    conn: sqlite3.Connection, since: float | None, until: float | None,
+    conn: sqlite3.Connection, filters: Filters | None = None,
 ) -> list[tuple[str, str, int]]:
-    """(model, machine_id, duration_ms) per turn inside [since, until), deduped on uuid.
+    """(model, machine_id, duration_ms) per turn the filters admit, deduped on uuid.
 
-    A turn names no project or session, so no filter but the date reaches it.
-    The first copy by rowid wins, the rule a record's dedup keeps; a turn with
-    no uuid stands for itself.
+    A turn is stored with no project and no account label, so any filter but the
+    date is answered by the records of the turn's own file and account. A Claude
+    log is parsed to one project, so its records name the project of its turns.
+    Where the machine withheld that name, they name none and no project matches.
+
+    The filter runs before the dedup, as it does for a record. The first copy by
+    rowid wins, the rule a record's dedup keeps; a turn with no uuid stands for
+    itself.
     """
+    filters = filters or Filters()
     clauses, params = [], []
-    if since is not None:
+    if filters.since is not None:
         clauses.append("ts >= ?")
-        params.append(since)
-    if until is not None:
+        params.append(filters.since.timestamp())
+    if filters.until is not None:
         clauses.append("ts < ?")
-        params.append(until)
+        params.append(filters.until.timestamp())
+    by_record = replace(filters, since=None, until=None)
+    if by_record != Filters():
+        matching, matching_params = _where(
+            by_record, db.accounts_with_alias(conn, filters.account),
+            db.projects_with_alias(conn, filters.project),
+        )
+        clauses.append(
+            "(machine_id, file_path, account_uuid) IN "  # noqa: S608
+            f"(SELECT machine_id, file_path, account_uuid FROM server_records{matching})"
+        )
+        params += matching_params
     where = (" WHERE " + " AND ".join(clauses)) if clauses else ""
     rows = conn.execute(
         f"SELECT uuid, model, machine_id, duration_ms FROM server_turns{where} "  # noqa: S608
@@ -654,6 +671,29 @@ def account_names(conn: sqlite3.Connection) -> list[dict]:
                a.account_uuid
     """).fetchall()
     return [{"account_uuid": row[0], "label": row[1]} for row in rows]
+
+
+def account_choices(conn: sqlite3.Connection) -> list[str]:
+    """Every account's displayed name, sorted, for a page's account filter."""
+    aliases = db.account_aliases(conn)
+    return sorted({
+        account_display(row["account_uuid"], row["label"], aliases)
+        for row in account_names(conn)
+    }, key=str.casefold)
+
+
+def project_choices(conn: sqlite3.Connection) -> list[str]:
+    """Every named project's displayed name, sorted, for a page's project filter.
+
+    A record whose project was withheld is left out, as project_overview leaves it out.
+    """
+    aliases = db.project_aliases(conn)
+    return sorted({
+        aliases.get((machine_id, project)) or project
+        for machine_id, project in conn.execute(
+            "SELECT DISTINCT machine_id, project FROM server_records WHERE project IS NOT NULL",
+        )
+    }, key=str.casefold)
 
 
 def project_overview(conn: sqlite3.Connection) -> list[dict]:

@@ -8,7 +8,7 @@ import pytest
 import server_fixture as sf
 from fastapi.testclient import TestClient
 
-from ccreport.server import speed
+from ccreport.server import db, reports, speed
 from ccreport.server.factory import create_app
 
 NOW = datetime.now(tz=UTC).astimezone()
@@ -38,12 +38,13 @@ def _timed(mid: str, secs: float | None, output: int = 1000, **over) -> dict:
     )
 
 
-def _push(app, client, machine: str, label: str, records: list[dict], turns=()) -> None:
+def _push(app, client, machine: str, label: str, records: list[dict], turns=(),
+          name: str | None = None) -> None:
     token = sf.mint_for(app, machine, label)
-    body = sf.batch(records, path=f"/p/{machine}.jsonl", label=label)
+    body = sf.batch(records, path=f"/p/{name or machine}.jsonl", label=label)
     body["files"][0]["turns"] = [
         {"uuid": uuid, "ts": _ts(1.0), "model": MODEL, "duration_ms": ms,
-         "account_uuid": "acct-1"}
+         "account_uuid": records[0]["account_uuid"]}
         for uuid, ms in turns
     ]
     assert client.post("/v1/ingest", json=body, headers=sf.auth(token)).status_code == 200
@@ -99,6 +100,75 @@ class TestBuild:
 
     def test_a_pseudo_model_has_no_speed(self):
         assert speed.fold([("<synthetic>", "m1", 500, 0.0, 5.0)], [], {}) == []
+
+
+@pytest.fixture
+def filtered(app, client):
+    """The app fixture, plus a second account's file and one with a withheld project."""
+    _push(app, client, "laptop-1", "Laptop",
+          [_timed("w", 2.0, project="work & play", account_uuid="acct-2",
+                  account_label="work@example.net")],
+          turns=[("t-work", 7_000)], name="work")
+    _push(app, client, "laptop-1", "Laptop", [_timed("r", 4.0, project=None)],
+          turns=[("t-redacted", 9_000)], name="redacted")
+    return app
+
+
+class TestFilters:
+    @staticmethod
+    def _counts(app, **filters) -> tuple[int, int]:
+        groups = speed.build(app.state.db.connect(), 7, NOW, **filters).groups
+        return (sum(g.total.calls for g in groups), sum(g.total.turns for g in groups))
+
+    @pytest.mark.parametrize(("filters", "calls", "turns"), [
+        ({}, 7, 4),
+        ({"account": "me@example.net"}, 6, 3),
+        ({"account": "acct-1"}, 6, 3),
+        ({"account": "work@example.net"}, 1, 1),
+        ({"project": "ccr-projA"}, 5, 2),
+        ({"project": "work & play"}, 1, 1),
+        ({"account": "me@example.net", "project": "work & play"}, 0, 0),
+        ({"account": "nobody"}, 0, 0),
+    ])
+    def test_calls_and_turns_take_the_same_filter(self, filtered, filters, calls, turns):
+        assert self._counts(filtered, **filters) == (calls, turns)
+
+    def test_an_alias_is_a_name_the_filter_takes(self, filtered):
+        conn = filtered.state.db.connect()
+        db.set_account_alias(conn, "acct-2", "Work", 1.0)
+        db.set_project_alias(conn, "laptop-1", "work & play", "Client", 1.0)
+        conn.commit()
+        assert self._counts(filtered, account="Work") == (1, 1)
+        assert self._counts(filtered, project="Client") == (1, 1)
+        assert reports.account_choices(conn) == ["me@example.net", "Work"]
+        assert reports.project_choices(conn) == ["ccr-projA", "Client"]
+
+    def test_a_turn_in_two_projects_files_counts_in_both(self, filtered, client):
+        """The filter runs before the dedup, so the copy that lost it still answers."""
+        _push(filtered, client, "laptop-1", "Laptop", [_timed("z", 3.0, project="resumed")],
+              turns=[("t1", 40_000)], name="resumed")
+        assert self._counts(filtered, project="resumed") == (1, 1)
+        assert self._counts(filtered, project="ccr-projA") == (5, 2)
+        assert self._counts(filtered) == (8, 4)
+
+    def test_the_page_offers_the_names_and_selects_the_chosen_ones(self, filtered, client):
+        html = client.get("/speed", params={"project": "work & play"}).text
+        assert '<option value="work &amp; play" selected>' in html
+        assert '<option value="work@example.net" >' in html
+        assert "1 of 1 calls timed" in html
+        assert 'href="/speed?days=30&amp;account=&amp;project=work+%26+play"' in html
+        assert "Clear filter" in html
+        assert "Clear filter" not in client.get("/speed").text
+
+    def test_the_cache_keeps_the_filters_apart(self, filtered, client):
+        assert "6 of 7 calls timed" in client.get("/speed").text
+        assert "1 of 1 calls timed" in client.get("/speed?account=work@example.net").text
+        assert "6 of 7 calls timed" in client.get("/speed").text
+
+    def test_a_name_nothing_has_is_shown_as_the_filter(self, filtered, client):
+        html = client.get("/speed?project=mispelled").text
+        assert '<option value="mispelled" selected>' in html
+        assert "in this range that matches the filter." in html
 
 
 class TestPage:
