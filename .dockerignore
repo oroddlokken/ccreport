@@ -7,10 +7,19 @@ htmlcov
 .coverage*
 .testmondata*
 node_modules
-.env
+**/.env
 .git
 .dogcats
 .claude-cache
-*.db
-*.db-shm
-*.db-wal
+
+# What .gitignore leaves out, plus the deploy settings. `**/` because a bare
+# `*.key` matches the top directory alone.
+data
+certs/
+**/*.key
+**/*.pem
+**/*.crt
+**/*.db*
+**/*.sqlite*
+export/
+.deploy.remote.settings.toml

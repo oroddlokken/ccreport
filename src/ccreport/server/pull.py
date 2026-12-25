@@ -70,7 +70,7 @@ def without_model(days: Iterable[DayRow]) -> list[ModellessDayRow]:
         total = sums.setdefault((day, project), [0.0, 0, 0, 0, 0, 0])
         for i, value in enumerate(values):
             total[i] += value
-    return [(*key, *total) for key, total in sums.items()]  # type: ignore[misc]
+    return [(*key, *total) for key, total in sums.items()]
 
 
 _EXCLUDE = """
@@ -149,7 +149,7 @@ def remainder(
     ):
         entry = machines.get(row[0])
         if entry is not None:
-            entry.days.append(tuple(row[1:]))  # type: ignore[arg-type]
+            entry.days.append(tuple(row[1:]))
     return [m for m in machines.values() if m.buckets or m.days]
 
 

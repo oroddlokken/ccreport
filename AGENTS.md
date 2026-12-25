@@ -830,14 +830,28 @@ prose. Do not add `ruff format` to a recipe.
 installed any other way is absent from it and the next `uv sync` removes it.
 
 `just --list` prints every recipe. `just fmt` formats, `just lint-all` runs
-every linter, `just test` runs the suite.
+every linter, `just test` runs the suite. `just audit` checks the dependencies
+for known vulnerabilities over the network, and `.github/workflows/audit.yml`
+runs it on every push to `main` and once a week.
 
-Before committing: `just lint-all` and `just test` both pass, and every new
-public function, route or CLI command has a pytest test under `tests/`.
+`just fmt` runs `ruff check --fix --unsafe-fixes`, which can delete code. Read
+`git status` before it and `git diff` after.
 
-Ask before `git push --force`, `git reset --hard`, `git checkout -- .` or
-deleting a branch: the first rewrites history others have already pulled, and
-the rest discard uncommitted work that no reflog can return.
+Before committing: `just lint-all` and `just test` pass on the full, unchanged
+suite, and every new public function, route or CLI command has a pytest test
+under `tests/`. A subset run, an added `skip` or `xfail`, a loosened assertion
+or a new `# noqa` or `# type: ignore` is not a pass. A failure you believe was
+already there is still a failure: name it and do not commit around it.
 
-Project creation runs `git init` without an initial commit, so `git log` and
-`git diff HEAD` fail until you make one.
+Ask before `git push` in any form, `git reset --hard`, `git rebase`,
+`git commit --amend` on a pushed commit, `git checkout -- <path>`,
+`git checkout -f`, `git switch --discard-changes`, `git restore`, `git stash`,
+`git clean` or deleting a branch. They publish or rewrite commits, or discard
+uncommitted work that no reflog can return.
+
+## Literal verbs
+
+In text a user or an agent reads (output, `--help`, log and error messages,
+documents), name what happens with a literal verb. Write "has", "contains",
+"is in", "writes" or "stops", not "holds", "carries", "lives in", "lands" or
+"dies". Technical terms stay: a process holds a lock, a client reaches a host.

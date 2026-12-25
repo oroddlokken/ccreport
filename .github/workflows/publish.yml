@@ -19,9 +19,6 @@ jobs:
     # publish nothing.
     if: github.event.pull_request.merged == true && startsWith(github.head_ref, 'release/v')
     runs-on: ubuntu-latest
-    env:
-      # Same pin as ci.yml, for the same reason.
-      PYRIGHT_PYTHON_FORCE_VERSION: "1.1.411"
     outputs:
       tag: ${{ steps.version.outputs.tag }}
     steps:

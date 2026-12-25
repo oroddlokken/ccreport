@@ -17,11 +17,6 @@ concurrency:
 jobs:
   test:
     runs-on: ubuntu-latest
-    env:
-      # The version uv.lock resolves. `just lint-pyright` tracks latest when
-      # this is unset, so an upstream release cannot turn main red on its
-      # own. Bump it when the lock moves pyright.
-      PYRIGHT_PYTHON_FORCE_VERSION: "1.1.411"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

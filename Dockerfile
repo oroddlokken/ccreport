@@ -14,20 +14,21 @@ FROM ghcr.io/astral-sh/uv:0.13.5-python3.13-alpine@sha256:1fd17509ae6051e6cad9dc
 RUN apk add --no-cache sqlite bash \
     && python3 -m compileall -q -j0 /usr/local/lib/python3.13
 
-# The account exists before the copies so each COPY stamps its own ownership.
-# A `chown -R app:app /app` after them instead sits below the source COPY, and
-# overlayfs stores a metadata-only change as a copy-up of the whole file, so one
-# edited source line rewrites, pushes and pulls another ~110 MB of venv.
-RUN adduser -D -u 1000 app && mkdir -p /app && chown app:app /app
+# root owns the venv and the source, so the server cannot rewrite its own code.
+# Each COPY sets the owner: a `chown -R` after them would write the whole venv,
+# about 110 MB, into a new layer on every source edit.
+RUN adduser -D -u 1000 app
 
 ENV PYTHONPATH="/app/src"
 ENV PATH="/app/.venv/bin:$PATH"
-# docker-compose.yml mounts ./src read-only, so a .pyc write fails on every
-# import.
+# The source belongs to root, and docker-compose.yml mounts ./src read-only, so a
+# .pyc write would fail on every import.
 ENV PYTHONDONTWRITEBYTECODE=1
 
-COPY --from=builder --chown=app:app /app/.venv /app/.venv
-COPY --chown=app:app ./src /app/src
+COPY --from=builder --chown=root:root /app/.venv /app/.venv
+# --chmod because a file that only its owner can read in the checkout would be
+# unreadable to the server here.
+COPY --chown=root:root --chmod=u=rwX,go=rX ./src /app/src
 RUN python3 -m compileall -q /app/src
 
 WORKDIR /app
