@@ -17,6 +17,7 @@
 ### Changed
 
 - **`ccreport wrapped -A` ranks Top models across all your machines**, and the other `-A` reports name the models that the other machines used. Update the server first, then the machines: an updated machine stops pushing to a server that is not updated, and its first pull afterwards fetches the models.
+- **`ccreport model -A` includes your other machines**, and its total matches the other `-A` reports. With `--json`, each entry has `pulled` and its number of `calls`.
 - **Day, week, month and year tables are newest first**, and a breakdown with a single row is now a link under the total.
 - **The dashboard's Daily chart is taller, beside the total, and stacks accounts** so a bar is the day's total.
 - **Detail charts:** four are in two rows of two, "Tokens by kind" has a log scale, and a limit window's fill chart goes to 100% and to the reset.

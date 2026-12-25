@@ -8,7 +8,9 @@ the same call twice under different machines and check it lands once.
 from __future__ import annotations
 
 import datetime as dt
+import json
 import time
+from dataclasses import replace
 
 import pytest
 import server_fixture as sf
@@ -16,6 +18,7 @@ from fastapi.testclient import TestClient
 
 from ccreport import cache_db, protocol, push, tier_timeline
 from ccreport import ccreport as ccr
+from ccreport.aggregate import NokCtx, ReportRows, TokenCounts, UsageRecord
 from ccreport.server import pull
 from ccreport.server.factory import create_app
 
@@ -444,6 +447,73 @@ class TestTheMergedReport:
         pulled.commit()
         assert ccr._remote_records(None, None, None, None).records == []
         assert cache_db.load_remote_day_costs("acct-1"), "the rows stay for a switch back"
+
+
+class TestTheModelReport:
+    """`ccreport model`, with and without -A, over one local call and what was pulled."""
+
+    @pytest.fixture
+    def run(self, two_models, client_cache, monkeypatch, capsys):
+        push.store_pull(URL, _reply(two_models), TS)
+        local = UsageRecord(
+            message_id="here", model=OPUS, tokens=TokenCounts(input=5, output=7),
+            timestamp=dt.datetime.fromtimestamp(TS, tz=dt.UTC), session_id="s", project="p",
+            cost_usd=2.0, account="me@example.net")
+        # An archived row is one record that stands for a day of a session.
+        archived = replace(local, message_id="", model=SONNET, count=5)
+        monkeypatch.setattr(ccr, "load_all_records", lambda **_kw: [local, archived])
+        monkeypatch.setattr(ccr, "load_rates_for_records", lambda *_a, **_kw: (NokCtx(), True))
+        reports: dict[str, ReportRows] = {}
+        for name in ("render_daily", "render_usage_split"):
+            real = getattr(ccr, name)
+            monkeypatch.setattr(ccr, name, lambda report, *a, _real=real, **kw: (
+                reports.update(last=report), _real(report, *a, **kw)))
+
+        def _run(*argv):
+            monkeypatch.setattr(ccr.sys, "argv", ["ccreport", *argv])
+            ccr.main()
+            return capsys.readouterr().out, reports.get("last")
+
+        return _run
+
+    def test_all_has_the_total_of_the_daily_report(self, run):
+        _, models = run("model", "-A")
+        assert {row.key: row.agg.count for row in models.rows} == {OPUS: 2, SONNET: 7}
+        _, daily = run("daily", "-A")
+        assert models.total.cost == pytest.approx(daily.total.cost)
+        assert models.total.tokens == daily.total.tokens
+        assert models.total.count == daily.total.count == 9
+
+    def test_without_all_it_is_this_machine(self, run):
+        out, models = run("model")
+        assert {row.key: row.agg.count for row in models.rows} == {OPUS: 1, SONNET: 5}
+        assert "pulled" not in out
+
+    def test_json_has_the_numbers_of_the_table(self, run):
+        _, models = run("model", "-A")
+        entries = json.loads(run("model", "-A", "--json")[0])
+        assert sum(e["cost_usd"] for e in entries) == pytest.approx(models.total.cost, abs=1e-5)
+        assert sum(e["total_tokens"] for e in entries) == models.total.tokens.total
+        assert sum(e["calls"] for e in entries) == models.total.count
+        assert [e["pulled"] for e in entries] == [False, False, True, True]
+
+    @pytest.mark.parametrize("argv", [("model", "--json"), ("daily", "-A", "--json")])
+    def test_every_other_json_is_this_machines_calls(self, run, argv):
+        entries = json.loads(run(*argv)[0])
+        assert [e["message_id"] for e in entries] == ["here", ""]
+        assert not any({"pulled", "calls"} & set(e) for e in entries)
+
+    def test_a_row_without_a_model_is_counted_and_named(self, run, client_cache):
+        note = "is spend that was pulled without its model"
+        out, models = run("model", "-A")
+        assert note not in " ".join(out.split())
+        client_cache.execute("UPDATE remote_day_costs SET model = '' WHERE model = ?", (SONNET,))
+        client_cache.commit()
+        out, unnamed = run("model", "-A")
+        assert {row.key: row.agg.count for row in unnamed.rows} == {
+            OPUS: 2, SONNET: 5, ccr.REMOTE_MODEL: 2}
+        assert unnamed.total.cost == pytest.approx(models.total.cost)
+        assert f"{ccr.REMOTE_MODEL} {note}" in " ".join(out.split())
 
 
 class TestTheCommands:

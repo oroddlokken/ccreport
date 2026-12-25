@@ -125,9 +125,10 @@ def test_verified_codex_json_retains_price(monkeypatch):
 
 
 @pytest.mark.parametrize("command", ["model", None])
-def test_all_models_never_claim_a_model_for_pulled_day_totals(monkeypatch, command):
+def test_the_model_report_counts_pulled_rows_under_all(monkeypatch, command):
     local = record()
-    remote = record(source="claude", model="<remote>", cost_usd=50, message_id="", session_id="")
+    remote = record(source="claude", model="claude-opus-5", cost_usd=50, count=3,
+                    message_id="", session_id="")
     argv = ["ccreport", "--all"] + ([command] if command else [])
     if command:
         argv = ["ccreport", command, "--all"]
@@ -142,8 +143,9 @@ def test_all_models_never_claim_a_model_for_pulled_day_totals(monkeypatch, comma
         ccr, "render_usage_split", lambda rows, title, label, **kw: reports.update({title: rows}),
     )
     ccr.main()
-    assert [row.key for row in reports["Models"].rows] == ["codex-auto-review"]
-    assert reports["Models"].total.count == 1
+    assert {row.key: row.agg.count for row in reports["Models"].rows} == {
+        "codex-auto-review": 1, "claude-opus-5": 3}
+    assert reports["Models"].total.cost == local.cost() + 50
 
 
 def test_actual_loader_tool_filter_applies_to_full_and_warm_rollup_paths(monkeypatch):

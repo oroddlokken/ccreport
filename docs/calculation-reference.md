@@ -1995,8 +1995,14 @@ apply. Server reports can filter by tool and aggregate by model or tool.
 
 Local `-A` pull remains scoped to the current Claude account and Claude data.
 It does not fetch or merge other machines' Codex calls. Use server reports to
-view Codex across machines. The local model report shows this machine alone,
-with `-A` too.
+view Codex across machines.
+
+`ccreport model -A` counts the pulled day rows under their models, so its total is
+that of the other `-A` reports. A row pulled before protocol 7 has no model and is
+counted as `<no model>`, with a line that says so. `ccreport model -A --json` adds
+the pulled rows after this machine's entries. Every entry there has `pulled`, and
+`calls`, the number of calls it stands for: a pulled row is one day of one project
+and one model on another machine, and an archived one is a day of a session.
 
 The status line, `ccu`, quota guard and both CLI/server `limits` remain Claude
 readers. Their local, orphan, archive and remote-cost paths exclude Codex;
