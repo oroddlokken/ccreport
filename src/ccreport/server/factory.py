@@ -10,7 +10,12 @@ from starlette.staticfiles import StaticFiles
 from ccreport import exchange
 from ccreport.server import db, ingest, pages, report_api
 from ccreport.server.config import ServerConfig, load_config
-from ccreport.server.middleware import ImmutableCached, NetworkGated, restrict_remote_addr_dep
+from ccreport.server.middleware import (
+    ImmutableCached,
+    NetworkGated,
+    OwnFormsOnly,
+    restrict_remote_addr_dep,
+)
 
 
 def create_app(config: ServerConfig | None = None) -> FastAPI:
@@ -26,6 +31,7 @@ def create_app(config: ServerConfig | None = None) -> FastAPI:
     """
     config = config or load_config()
     app = FastAPI(title="ccreport")
+    app.add_middleware(OwnFormsOnly, exempt={ingest.INGEST_PATH})
     app.state.config = config
     app.state.db = database = db.Database(config.db_path)
     # The server converts every client's records to NOK, so exchange.py's cache

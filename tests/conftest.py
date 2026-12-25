@@ -189,6 +189,24 @@ def close_server_pools(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def forms_come_from_a_page(monkeypatch):
+    """Give every TestClient the header that a browser adds to the server's own forms.
+
+    A test about the check itself sends its own Sec-Fetch-Site, or deletes this one
+    from `client.headers`.
+    """
+    from starlette.testclient import TestClient
+
+    original = TestClient.__init__
+
+    def init(self, *args, **kwargs):
+        original(self, *args, **kwargs)
+        self.headers.setdefault("Sec-Fetch-Site", "same-origin")
+
+    monkeypatch.setattr(TestClient, "__init__", init)
+
+
+@pytest.fixture(autouse=True)
 def isolate_session_logs(tmp_path, monkeypatch):
     """Keep every test off the developer's own ~/.claude/projects.
 

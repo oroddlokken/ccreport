@@ -13,9 +13,10 @@ from __future__ import annotations
 import ipaddress
 from collections.abc import Awaitable, Callable, Iterable
 from typing import TYPE_CHECKING
+from urllib.parse import urlsplit
 
 from fastapi import HTTPException, Request
-from starlette.datastructures import MutableHeaders
+from starlette.datastructures import Headers, MutableHeaders
 from starlette.responses import PlainTextResponse
 
 if TYPE_CHECKING:
@@ -68,6 +69,54 @@ def restrict_remote_addr_dep(networks: Iterable[str]) -> Callable[[Request], Awa
             raise HTTPException(status_code=403, detail="Access denied")
 
     return dependency
+
+
+_SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS", "TRACE"})
+
+REFUSED_FORM = "This form was not sent from a page of this server. Nothing was changed.\n"
+
+
+def from_own_page(headers: Headers) -> bool:
+    """Whether a browser sent this request from one of this server's own pages.
+
+    Sec-Fetch-Site is the browser's own answer, and a page cannot set it. "none" is
+    a request no page started, such as a reload. A browser leaves the header out
+    over plain http to anything but localhost, and there Origin has to name the
+    host and port that the request was sent to. The scheme is not compared,
+    because a proxy that ends TLS sends this server http.
+    """
+    site = headers.get("sec-fetch-site")
+    if site is not None:
+        return site in {"same-origin", "none"}
+    try:
+        origin = urlsplit(headers.get("origin", "")).netloc
+    except ValueError:
+        return False
+    return bool(origin) and origin.lower() == headers.get("host", "").lower()
+
+
+class OwnFormsOnly:
+    """An ASGI app that answers 403 to a change that no page of this server sent.
+
+    Around the whole app rather than on the pages' router, so that a route added
+    later is covered. *exempt* is the exact paths that check a token instead,
+    which a browser does not send on its own.
+    """
+
+    def __init__(self, app: ASGIApp, exempt: Iterable[str]) -> None:
+        self.app = app
+        self.exempt = frozenset(exempt)
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if (
+            scope["type"] == "http"
+            and scope["method"] not in _SAFE_METHODS
+            and scope["path"] not in self.exempt
+            and not from_own_page(Headers(scope=scope))
+        ):
+            await PlainTextResponse(REFUSED_FORM, status_code=403)(scope, receive, send)
+            return
+        await self.app(scope, receive, send)
 
 
 class ImmutableCached:

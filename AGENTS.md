@@ -321,6 +321,9 @@ Detailed calculations: `docs/calculation-reference.md`. Read on demand.
   has no price for fails that whole file with a reason in the response — never
   a stored zero, which is a week of money that looks like an idle week. Only
   the `<...>` pseudo-models cost a known zero
+- The server refuses forms sent from other sites. `middleware.OwnFormsOnly` is
+  around the whole app, so a new route needs nothing. A route that a program posts
+  to checks a token and goes in its `exempt` set in `factory.py`
 - Ingest sits outside the web UI's network allowlist and the UI sits inside it,
   wired in `factory.py`: a machine pushes from wherever it is and its token is
   what admits it, while the pages are reachable from home and nowhere else.

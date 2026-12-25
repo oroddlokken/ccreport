@@ -60,7 +60,8 @@ serve:
 # the defaults, so `--upstream` can name the deployed server instead.
 # --read-only because ccreport has no login: a click on Delete in a panel would
 # reach the server as this machine's own request. To test a form in a panel, run
-# the script without it.
+# the script without it and open it on localhost: over plain http to another
+# address the server refuses the form.
 # show variants of a page of the local server in numbered panels
 [positional-arguments]
 compare FOLDER *ARGS:

@@ -23,6 +23,9 @@ from ccreport.server import db, pull, tokens
 
 router = APIRouter(prefix="/v1", tags=["ingest"])
 
+INGEST_PATH = "/v1/ingest"
+"""Where a machine pushes and pulls. No browser sends to it: the token admits it."""
+
 ACCEPTED = "accepted"
 SKIPPED = "skipped"
 REJECTED = "rejected"
