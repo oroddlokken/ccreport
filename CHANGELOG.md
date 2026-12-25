@@ -10,13 +10,20 @@
 - **Select days on the server dashboard by swiping across the chart, or with two date fields.**
 - **Limits shows the windows running now as tiles**, with how full each one is and when it resets.
 - **The server's project list has a filter field.**
+- **A machine's page has a Retire button** that revokes all its tokens and keeps its records.
 
 ### Changed
 
 - **Day, week, month and year tables are newest first**, and a breakdown with a single row is now a link under the total.
+- **The dashboard's Daily chart is taller, beside the total, and stacks accounts** so a bar is the day's total.
+- **Detail charts:** four are in two rows of two, "Tokens by kind" has a log scale, and a limit window's fill chart goes to 100% and to the reset.
+- **Machines, Accounts and Projects are tabs under Settings.**
+- **Amounts are in English format in every browser.** Dates still follow the browser.
 
 ### Fixed
 
+- **A quota that Claude resets early starts a new row** in `ccreport limits` and on the server.
+- **Text fields have visible borders**, and table and page headers line up with what is under them.
 - **"Value vs plan" no longer shows more kroner saved than the total**, and a month or year that is only partly on the page is compared with the plan for those days.
 - **Charts on the server's detail pages start at zero**, their first and last bars are whole, an account keeps its colour, and "Other" is grey.
 - **The server's pages no longer scroll sideways on a phone.**
@@ -28,7 +35,7 @@
 
 ### Development
 
-- **`just compare FOLDER` shows variants of a server page side by side**, so you can choose a design by eye. `scripts/compare_pages.py` is a copy of a tool from another repo and is not edited here.
+- **`just compare FOLDER` shows variants of a server page side by side**, so you can choose a design by eye. It is read-only, so a click in a panel cannot change the server. `scripts/compare_pages.py` is a copy of a tool from another repo and is not edited here.
 - **`just lint-all` and CI also run ty, pinned to 1.5.0.** Pyright still runs, and `just lint-ty` runs ty alone (closes ccreport-3n9c).
 
 ## 0.4.2 (2026-12-24)
