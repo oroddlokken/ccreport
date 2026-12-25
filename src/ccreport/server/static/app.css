@@ -304,6 +304,53 @@ pre.command {
 
 /* --- Dashboard --- */
 
+.today {
+  display: grid;
+  grid-template-columns: 1fr 1.4fr 1.2fr 1.1fr;
+  gap: 1.25rem 2rem;
+  margin-bottom: 1.25rem;
+  padding: .9rem 1.1rem;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+.today > div { min-width: 0; }
+.today h2 { margin: 0 0 .5rem; font-size: .75rem; text-transform: uppercase; letter-spacing: .04em; color: var(--dim); }
+.today p { margin: .5rem 0 .25rem; }
+.today .small { font-size: .8rem; }
+.hours { display: flex; gap: 2px; height: 84px; border-bottom: 1px solid var(--dim); }
+.hours > span { position: relative; flex: 1; display: flex; align-items: flex-end; }
+.hours i { width: 100%; background: var(--chart-1); border-radius: 2px 2px 0 0; }
+/* The whole column answers the pointer, so an hour with a low bar is as easy to hit. */
+.hours > span:hover { background: var(--line); }
+.hours > span:hover::after {
+  content: attr(data-tip);
+  position: absolute;
+  bottom: calc(100% + 4px);
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 1;
+  padding: .1rem .45rem;
+  background: var(--bg);
+  border: 1px solid var(--dim);
+  border-radius: var(--radius);
+  font-size: .75rem;
+  white-space: nowrap;
+}
+.hour-axis { display: grid; grid-template-columns: repeat(4, 1fr); font-size: .75rem; }
+.today-project { display: grid; grid-template-columns: 1fr auto; gap: 0 1rem; margin-bottom: .5rem; }
+.today-project a { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.today-project .track { grid-column: 1 / -1; height: 4px; margin-top: .15rem; }
+.today-limits { display: grid; grid-template-columns: fit-content(9rem) 1fr auto; gap: 0 .6rem; align-items: center; }
+.today-limits .meter { width: 100%; margin: 0; }
+.today-limits .resets { grid-column: 2 / -1; margin-bottom: .5rem; font-size: .75rem; }
+@media (max-width: 64rem) { .today { grid-template-columns: 1fr 1fr; } }
+/* On a phone the spend and the limits are enough; Details has the rest. */
+@media (max-width: 40rem) {
+  .today { grid-template-columns: 1fr; gap: .9rem; }
+  .today .wide { display: none; }
+}
+
 .range { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: .4rem 1rem; margin-bottom: .75rem; }
 /* The two dates open their own day page. They stay the dim label they read as;
    the underline on hover is what says they are links. */

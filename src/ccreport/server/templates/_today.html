@@ -1,0 +1,56 @@
+{# The Today panel. *today* is a today.Today and *now* an epoch. #}
+{% set running = today.limits_at(now) %}
+{% set day_query = "?days=0&from=" ~ today.day ~ "&to=" ~ today.day %}
+<section class="today" aria-label="Today">
+  <div>
+    <h2>Today</h2>
+    <div class="figure" data-usd="{{ today.cost }}">{{ "${:,.2f}".format(today.cost) }}</div>
+    {% if today.nok_enabled %}
+    <div class="dim"><span data-nok="{{ today.cost_nok }}">{{ "kr {:,.0f}".format(today.cost_nok) }}</span> incl. MVA</div>
+    {% endif %}
+    {% if today.average %}
+    <p>{% if today.cost %}<strong>{{ "%.1f" | format(today.cost / today.average) }}×</strong> <span class="dim">an average active day ({{ "${:,.0f}".format(today.average) }})</span>
+      {%- else %}<span class="dim">An average active day is {{ "${:,.0f}".format(today.average) }}</span>{% endif %}</p>
+    {% endif %}
+    <a href="/day/{{ today.day }}">Details ›</a>
+  </div>
+  {% if today.cost %}
+  {% set most = today.hours[today.busiest] %}
+  <div class="wide">
+    <h2>By hour</h2>
+    <div class="hours" role="img" aria-label="Spend by hour, most at {{ "%02d:00" | format(today.busiest) }}">
+      {% for cost in today.hours %}
+      <span data-tip="{{ "%02d:00" | format(loop.index0) }} · {{ "${:,.2f}".format(cost) }}">{% if cost %}<i style="height: {{ [cost / most * 100, 4] | max | round(1) }}%"></i>{% endif %}</span>
+      {% endfor %}
+    </div>
+    <div class="hour-axis dim"><span>00</span><span>06</span><span>12</span><span>18</span></div>
+    <div class="dim small">Most at {{ "%02d:00" | format(today.busiest) }}, {{ "${:,.2f}".format(most) }}</div>
+  </div>
+  <div class="wide">
+    <h2>Projects</h2>
+    {% for row in today.projects %}
+    <div class="today-project">
+      <a href="/project/{{ row.key | urlencode }}{{ day_query }}">{{ row.key }}</a>
+      <span class="num" data-usd="{{ row.cost }}">{{ "${:,.2f}".format(row.cost) }}</span>
+      <div class="track"><div class="fill" style="width: {{ (row.share * 100) | round(1) }}%"></div></div>
+    </div>
+    {% endfor %}
+    {% if today.other_projects %}
+    <div class="today-project dim small"><span>{{ today.other_projects }} more</span><span class="num">{{ "${:,.2f}".format(today.other_cost) }}</span></div>
+    {% endif %}
+  </div>
+  {% endif %}
+  {% if running %}
+  <div>
+    <h2>Limits</h2>
+    <div class="today-limits">
+      {% for limit in running %}
+      <span>{{ limit.name }}</span>
+      <span class="meter {% if limit.used_pct >= 80 %}full{% elif limit.used_pct >= 50 %}half{% endif %}"><span style="width: {{ [limit.used_pct, 100] | min }}%"></span></span>
+      <span class="num">{{ "%.0f" | format(limit.used_pct) }}%</span>
+      <span class="dim resets">resets <span data-ts="{{ limit.resets_at }}">{{ limit.resets_at | when }}</span></span>
+      {% endfor %}
+    </div>
+  </div>
+  {% endif %}
+</section>
