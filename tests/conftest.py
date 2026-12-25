@@ -113,8 +113,8 @@ def block_network():
     original_usage = usage_api.urlopen
     # usage_api binds the name at import, so the module attribute is a second
     # door into the same function and closing one leaves the other open.
-    urllib.request.urlopen = blocked
-    usage_api.urlopen = blocked
+    urllib.request.urlopen = blocked  # ty: ignore[invalid-assignment]
+    usage_api.urlopen = blocked  # ty: ignore[invalid-assignment]
     yield
     urllib.request.urlopen = original
     usage_api.urlopen = original_usage

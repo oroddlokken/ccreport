@@ -12,8 +12,9 @@ import os
 import sys
 import time
 import warnings
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Callable, Generator, Sequence
 from contextlib import contextmanager, nullcontext
+from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Any, NamedTuple
@@ -721,7 +722,7 @@ console = Console(soft_wrap=True)
 
 
 @contextmanager
-def _import_diagnostics(tool: str | None) -> Iterator[list[str]]:
+def _import_diagnostics(tool: str | None) -> Generator[list[str]]:
     """Defer our import diagnostics; leave unrelated Python warnings visible."""
     notes: list[str] = []
     with warnings.catch_warnings(record=True) as caught:
@@ -946,7 +947,7 @@ def _token_row(
         style=cost_style(b.cost),
     )
     if narrow:
-        cells = [cost_text]
+        cells: list[str | Text] = [cost_text]
         if nok.enabled:
             cells.append(Text(fmt_nok(b.cost_nok, b.nok_estimated), style="cyan"))
         cells += [fmt_tokens(b.tokens.total), str(b.count)]
@@ -2759,6 +2760,30 @@ def _archive_cutoff(min_age_days: int) -> float:
     return min(by_age, oldest - max(windows.LIMIT_WINDOW_SPAN_S.values()))
 
 
+@dataclass(slots=True)
+class ArchiveRow:
+    """The measured half of one archive bucket, summed over its records."""
+
+    min_ts: float
+    max_ts: float
+    input: int = 0
+    output: int = 0
+    cache_create: int = 0
+    cache_read: int = 0
+    cost: float = 0.0
+    count: int = 0
+    speed: SpeedSums = field(default_factory=SpeedSums)
+    cache_create_1h: int = 0
+
+    def columns(self) -> tuple:
+        """The values in the order save_ccreport_archive inserts them."""
+        return (
+            self.min_ts, self.max_ts, self.input, self.output,
+            self.cache_create, self.cache_read, self.cost, self.count,
+            *self.speed.as_tuple(), self.cache_create_1h,
+        )
+
+
 class ArchivePlan(NamedTuple):
     """What one `ccreport archive` run would fold, and what it would leave."""
 
@@ -2853,7 +2878,7 @@ def _plan_archive(min_age_days: int) -> tuple[ArchivePlan, float]:
                             del kept_by_path[other]
                             held_back[other] = "a live copy of one of its messages"
 
-    rows: dict[tuple, list] = {}
+    rows: dict[tuple, ArchiveRow] = {}
     n_records = 0
     for path, kept in kept_by_path.items():
         prefix = _project_dir_prefix(path, projects_dirs) or ""
@@ -2861,7 +2886,7 @@ def _plan_archive(min_age_days: int) -> tuple[ArchivePlan, float]:
         for rec in kept:
             _fold_archive_row(rows, rec, prefix)
     plan = ArchivePlan(
-        rows=[(*key[:8], *row[:8], *row[8].as_tuple(), row[9], key[8]) for key, row in rows.items()],
+        rows=[(*key[:8], *row.columns(), key[8]) for key, row in rows.items()],
         paths=set(kept_by_path),
         records=n_records,
         held_back=held_back,
@@ -2884,7 +2909,7 @@ def _dedup_keys(records: list[UsageRecord]) -> set[str]:
     return keys
 
 
-def _fold_archive_row(rows: dict[tuple, list], rec: UsageRecord, prefix: str) -> None:
+def _fold_archive_row(rows: dict[tuple, ArchiveRow], rec: UsageRecord, prefix: str) -> None:
     """Add one record to its archive bucket, creating the bucket if new."""
     key = (
         rec.day_key(), rec.fx_date().isoformat(), rec.session_id,
@@ -2894,20 +2919,20 @@ def _fold_archive_row(rows: dict[tuple, list], rec: UsageRecord, prefix: str) ->
     t = rec.tokens
     row = rows.get(key)
     if row is None:
-        row = rows[key] = [ts, ts, 0, 0, 0, 0, 0.0, 0, SpeedSums(), 0]
-    row[0] = min(row[0], ts)
-    row[1] = max(row[1], ts)
-    row[2] += t.input
-    row[3] += t.output
-    row[4] += t.cache_create
-    row[5] += t.cache_read
-    row[6] += rec.cost()
-    row[7] += rec.count
-    row[9] += t.cache_create_1h
+        row = rows[key] = ArchiveRow(min_ts=ts, max_ts=ts)
+    row.min_ts = min(row.min_ts, ts)
+    row.max_ts = max(row.max_ts, ts)
+    row.input += t.input
+    row.output += t.output
+    row.cache_create += t.cache_create
+    row.cache_read += t.cache_read
+    row.cost += rec.cost()
+    row.count += rec.count
+    row.cache_create_1h += t.cache_create_1h
     # The live records the archive folds are one call each, deduped already;
     # an archived synthetic record never comes back through here.
     if timed_model(rec.model):
-        row[8].add(t.output, rec.req_start, rec.req_end)
+        row.speed.add(t.output, rec.req_start, rec.req_end)
 
 
 def cmd_archive(args) -> None:

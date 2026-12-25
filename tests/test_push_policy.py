@@ -5,6 +5,7 @@ from __future__ import annotations
 import io
 import ipaddress
 import stat
+from typing import Any
 
 import pytest
 import server_fixture as sf
@@ -36,7 +37,7 @@ def captured_account():
 
 
 def _server(**over) -> push.ServerConfig:
-    fields = {
+    fields: dict[str, Any] = {
         "url": "https://ccr.example.net", "token": "tok", "label": "Laptop",
         "machine_id": "laptop-1", "restricted": True, "allow": ("ccr-projA",),
         "salt": "s41t",
@@ -228,7 +229,7 @@ class TestConfigFileShape:
 
     def test_the_stacked_form_round_trips(self, tmp_path):
         path = tmp_path / "push.toml"
-        fields = {"token": "t", "restricted": True, "salt": "s", "allow": self._LONG}
+        fields: dict[str, Any] = {"token": "t", "restricted": True, "salt": "s", "allow": self._LONG}
         push.write_server(path, "https://ccr.example.net", fields)
         assert push.read_raw(path) == {"https://ccr.example.net": fields}
 
@@ -908,7 +909,7 @@ class TestAnInterruptedRepushResumes:
         return app
 
     def _config(self, **over):
-        fields = {"restricted": True, "allow": ("ccr-projA",), "salt": "s", "max_body": 1}
+        fields: dict[str, Any] = {"restricted": True, "allow": ("ccr-projA",), "salt": "s", "max_body": 1}
         fields.update(over)
         return push.ServerConfig(
             url="http://testserver", token=self._token, label="Laptop", machine_id="",
@@ -992,7 +993,7 @@ class TestAnAllowEditReoffersOnlyWhatItMoved:
         return app
 
     def _config(self, **over):
-        fields = {"restricted": True, "allow": ("projA",), "salt": "s"}
+        fields: dict[str, Any] = {"restricted": True, "allow": ("projA",), "salt": "s"}
         fields.update(over)
         return push.ServerConfig(
             url="http://testserver", token=self._token, label="Laptop", machine_id="",

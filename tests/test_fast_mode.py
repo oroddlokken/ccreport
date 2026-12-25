@@ -193,7 +193,7 @@ class TestArchive:
         ccr._fold_archive_row(rows, _record(fast=True, write_1h=10), "")
         ccr._fold_archive_row(rows, _record(fast=False, write_1h=5), "")
         ccr._fold_archive_row(rows, _record(fast=False, write_1h=7), "")
-        assert sorted((key[8], row[9]) for key, row in rows.items()) == [(0, 12), (1, 10)]
+        assert sorted((key[8], row.cache_create_1h) for key, row in rows.items()) == [(0, 12), (1, 10)]
 
 
 _V18_ARCHIVE_DDL = """

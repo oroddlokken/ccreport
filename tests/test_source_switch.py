@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import replace
 from datetime import UTC, datetime
+from typing import Any
 
 import server_fixture as sf
 from fastapi.testclient import TestClient
@@ -64,12 +65,13 @@ def test_discovery_does_not_look_for_a_switched_off_tool(monkeypatch):
 
 
 def _record(**kw) -> aggregate.UsageRecord:
-    return aggregate.UsageRecord(**{
+    fields: dict[str, Any] = {
         "message_id": "m", "model": "claude-sonnet-4-5",
         "tokens": aggregate.TokenCounts(input=100, output=20),
         "timestamp": datetime(2026, 10, 1, tzinfo=UTC),
         "session_id": "s", "project": "p", "cost_usd": 1.0, **kw,
-    })
+    }
+    return aggregate.UsageRecord(**fields)
 
 
 def test_reports_hide_cached_rows_of_a_switched_off_tool_and_restore_them(monkeypatch):

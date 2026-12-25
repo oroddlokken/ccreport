@@ -156,7 +156,7 @@ class TestTheClientSide:
         body = io.BytesIO(json.dumps({"detail": "server speaks 1, client speaks 9"}).encode())
 
         def urlopen(*_a, **_kw):
-            raise urllib.error.HTTPError("u", 409, "Conflict", {}, body)  # type: ignore[arg-type]
+            raise urllib.error.HTTPError("u", 409, "Conflict", {}, body)  # type: ignore[arg-type]  # ty: ignore[invalid-argument-type]
 
         monkeypatch.setattr(push.urllib.request, "urlopen", urlopen)
         with pytest.raises(push.PushError) as caught:

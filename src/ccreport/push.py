@@ -31,7 +31,7 @@ from dataclasses import dataclass, field
 from dataclasses import replace as _replace_fields
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import NamedTuple
+from typing import Any, NamedTuple
 
 from ccreport import protocol, sources, tier_timeline
 
@@ -1278,7 +1278,7 @@ def push_to(server: ServerConfig, *, full: bool = False, db_path: Path | None = 
     result = PushResult(server=server.url, unattributed=unattributed)
     sent_samples_at = samples_at
     sent_extra_at = extra_at
-    batches = pack_batches(files, server.label, server.max_body) + pack_samples(
+    batches: list[dict[str, Any]] = pack_batches(files, server.label, server.max_body) + pack_samples(
         samples, extra, server.label,
     )
     account_uuid = _account_uuid_now() if pull else None

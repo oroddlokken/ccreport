@@ -9,6 +9,7 @@ import sys
 from contextlib import contextmanager
 from datetime import UTC, datetime
 from types import SimpleNamespace
+from typing import Any
 
 import pytest
 from rich.console import Console
@@ -34,12 +35,13 @@ def status_events(monkeypatch):
 
 
 def _record(**kwargs):
-    return aggregate.UsageRecord(**{
+    fields: dict[str, Any] = {
         "message_id": "one", "model": "claude-opus-4.5",
         "tokens": aggregate.TokenCounts(10, 5, 0, 0),
         "timestamp": datetime(2026, 10, 15, tzinfo=UTC),
         "session_id": "s", "project": "project", "cost_usd": 1.0, **kwargs,
-    })
+    }
+    return aggregate.UsageRecord(**fields)
 
 
 def test_saved_preview_never_opens_database_or_logs(monkeypatch):
