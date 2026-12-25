@@ -293,8 +293,8 @@ else:
     window_start = reset - window_seconds
 ```
 
-A plan change rebases a quota's percentage without moving its reset time, so
-the window a reading counts can start later than that. `pricing.quota_rebase_epoch(window_start, now)`
+A plan change rebases a quota's percentage without moving its reset time, and an
+early reset (§9.7) clears it the same way, so the window a reading counts can start later than that. `pricing.quota_rebase_epoch(window_start, now)`
 answers with the instant it restarted, or None where it did not. It reads the
 `account_events` log for the tier changes and the week rows of
 `rate_limit_snapshots` for the readings, and hands both to
@@ -302,7 +302,9 @@ answers with the instant it restarted, or None where it did not. It reads the
 `REBASE_DROP_PP` with a change beside it. Both halves, here as there: a receipt
 date typed into the timeline while the week is running dates a plan the
 readings already counted, and moving the bound onto it prices the week from
-that afternoon.
+that afternoon. An early reset needs no log entry and is dated by the first
+reading at 0%. Only samples that share this window's `resets_at` are asked,
+because a rollover is a fall to 0% too.
 
 Two readers cut on it: `_parse_window_starts` moves
 `week_window_start` there, so `week_cost` and `week_model_costs` value the span
@@ -1604,8 +1606,8 @@ wants a fall of more than `REBASE_DROP_PP` to under `RESET_READING_PP` (0.5, so
 0% as shown), and a next reading that is still more than `REBASE_DROP_PP` under
 the old level. In 3833 stored readings the four such falls were three resets and a
 plan change, while the falls to 1% or more were an idle session drawing an old reading and
-recovered within the hour. The cut is one reading late, and it does not move §4's
-week bound: `observed_rebase()` still answers with plan changes alone.
+recovered within the hour. The cut is one reading late. `observed_rebase()` has the same
+rule and answers with the instant of that first 0% reading.
 
 The table daggers the Reset of a stretch a rebase opened and dates the split in
 a caption, so two rows under one reset time read as what they are. `--json`

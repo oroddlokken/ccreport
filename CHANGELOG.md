@@ -22,7 +22,7 @@
 
 ### Fixed
 
-- **A quota that Claude resets early starts a new row** in `ccreport limits` and on the server.
+- **A quota that Claude resets early starts a new row** in `ccreport limits` and on the server. The status line's pace, `ccu`'s and the week's cost count from the reset too.
 - **Text fields have visible borders**, and table and page headers line up with what is under them.
 - **"Value vs plan" no longer shows more kroner saved than the total**, and a month or year that is only partly on the page is compared with the plan for those days.
 - **Charts on the server's detail pages start at zero**, their first and last bars are whole, an account keeps its colour, and "Other" is grey.

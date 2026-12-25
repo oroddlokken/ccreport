@@ -2732,7 +2732,24 @@ class TestObservedRebase:
     def test_a_fall_with_no_change_behind_it_answers_none(self):
         from ccreport.windows import observed_rebase
 
-        assert observed_rebase(self._samples([10.0, 20.0, 0.0, 3.0]), ()) is None
+        assert observed_rebase(self._samples([10.0, 20.0, 2.0, 3.0]), ()) is None
+
+    def test_an_early_reset_answers_its_first_reading(self):
+        """No log has it, so the reading that shows it is what dates it."""
+        from ccreport.windows import observed_rebase
+
+        samples = self._samples([10.0, 26.0, 0.0, 3.0, 30.0])
+        assert observed_rebase(samples, ()) == samples[2]["ts"]
+
+    def test_an_old_empty_reading_answers_none(self):
+        from ccreport.windows import observed_rebase
+
+        assert observed_rebase(self._samples([10.0, 26.0, 0.0, 26.0]), ()) is None
+
+    def test_a_plan_change_dates_a_fall_to_zero_beside_it(self):
+        from ccreport.windows import observed_rebase
+
+        assert observed_rebase(self._samples([10.0, 20.0, 0.0, 3.0]), (1900.0,)) == 1900.0
 
     def test_a_one_point_dip_is_a_rounding_step(self):
         from ccreport.windows import observed_rebase
