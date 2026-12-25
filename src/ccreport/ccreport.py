@@ -982,6 +982,12 @@ def _shown_label(report: ReportRows, limit: int | None) -> str:
     return str(report.n_all)
 
 
+def _hidden_label(report: ReportRows, noun: str) -> Text:
+    """What the row for everything a limit cut is called: "320 other projects"."""
+    n = report.n_hidden
+    return Text(f"{n} other {noun}" + ("" if n == 1 else "s"), style="dim")
+
+
 def _summary_row(
     table: Table,
     label: str,
@@ -1024,21 +1030,28 @@ def _add_summary_rows(
     narrow: bool,
     compact: bool = False,
     avg_label: str = "",
+    avg_of: AggBucket | None = None,
+    avg_after: Sequence = ("", ""),
     nok: NokCtx,
 ) -> None:
-    """Append TOTAL and optional AVG rows to a report table."""
+    """Append TOTAL and optional AVG rows to a report table.
+
+    The average divides *avg_of*, or the total where it is None: under a limit
+    the total covers more than the *n_buckets* rows shown.
+    """
     table.add_section()
     total_row = [Text("TOTAL", style="bold"), *_token_row(total_agg, compact=compact, narrow=narrow, nok=nok)]
     if not narrow:
         total_row.append(_flex_cell(f"{len(total_agg.models)} models"))
     table.add_row(*total_row, style="bold")
     if n_buckets > 1 and (narrow or avg_label):
+        avg = avg_of or total_agg
         _summary_row(
-            table, "AVG" if narrow else "AVERAGE", total_agg.cost / n_buckets,
+            table, "AVG" if narrow else "AVERAGE", avg.cost / n_buckets,
             narrow=narrow, nok=nok,
-            nok_cost=total_agg.cost_nok / n_buckets if nok.enabled else 0.0,
-            nok_estimated=total_agg.nok_estimated,
-            note=_flex_cell(avg_label),
+            nok_cost=avg.cost_nok / n_buckets if nok.enabled else 0.0,
+            nok_estimated=avg.nok_estimated,
+            after=avg_after, note=_flex_cell(avg_label),
         )
 
 
@@ -1152,15 +1165,21 @@ def render_project(report: ReportRows, limit: int | None = 20, *, nok: NokCtx) -
         narrow=narrow, compact=True, label_style="magenta", nok=nok,
     )
 
-    total_cost = report.total.cost
+    total_cost = report.all_total.cost
     for row in report.rows:
         cells = [row.key, *_token_row(row.agg, total_cost, compact=True, narrow=narrow, nok=nok)]
         if not narrow:
             cells.append(_models_cell(row.agg.models))
         table.add_row(*cells)
+    if report.n_hidden:
+        table.add_row(
+            _hidden_label(report, "project"),
+            *_token_row(report.hidden(), total_cost, compact=True, narrow=narrow, nok=nok))
 
-    _add_summary_rows(table, report.total, len(report.rows), narrow=narrow, compact=True,
-                      avg_label=f"per project (top {len(report.rows)})", nok=nok)
+    n = len(report.rows)
+    _add_summary_rows(table, report.all_total, n, narrow=narrow, compact=True,
+                      avg_label=f"per project (top {n})", avg_of=report.total,
+                      avg_after=(f"top {n}", "") if narrow else ("", ""), nok=nok)
     # Average across ALL projects
     all_n = report.n_all
     all_any_est = report.all_total.nok_estimated if nok.enabled else False
@@ -1247,8 +1266,8 @@ def render_session(report: ReportRows, limit: int | None = 20, *, nok: NokCtx) -
         _add_token_columns(table, compact=True, nok=nok)
         table.add_column("Models", style="dim")
 
-    total_cost = report.total.cost
-    total_agg = report.total
+    total_cost = report.all_total.cost
+    total_agg = report.all_total
     for row in report.rows:
         sid, b, last = row.key, row.agg, row.last
         assert last is not None  # noqa: S101 - session_rows sets it for every row
@@ -1283,13 +1302,18 @@ def render_session(report: ReportRows, limit: int | None = 20, *, nok: NokCtx) -
                 models_str,
             ]
             table.add_row(*cells)
+    if report.n_hidden:
+        label = _hidden_label(report, "session")
+        table.add_row(
+            *((label, "") if narrow else ("", label, "")),
+            *_token_row(report.hidden(), total_cost, compact=True, narrow=narrow, nok=nok))
 
     table.add_section()
     total_cost_text = Text(fmt_cost(total_agg.cost), style=cost_style(total_agg.cost))
     if narrow:
         cells = [
             Text("TOTAL", style="bold"),
-            f"({shown})",
+            f"({report.n_all})",
             total_cost_text,
         ]
         if nok.enabled:
@@ -1300,7 +1324,7 @@ def render_session(report: ReportRows, limit: int | None = 20, *, nok: NokCtx) -
         cells = [
             Text("TOTAL", style="bold"),
             "",
-            f"({shown})",
+            f"({report.n_all})",
             fmt_tokens(total_agg.tokens.input),
             fmt_tokens(total_agg.tokens.output),
             fmt_tokens(total_agg.tokens.total),
@@ -1313,11 +1337,11 @@ def render_session(report: ReportRows, limit: int | None = 20, *, nok: NokCtx) -
     n = len(report.rows)
     if n > 1:
         _summary_row(
-            table, "AVG" if narrow else "AVERAGE", total_agg.cost / n,
+            table, "AVG" if narrow else "AVERAGE", report.total.cost / n,
             narrow=narrow, nok=nok,
-            nok_cost=total_agg.cost_nok / n if nok.enabled else 0.0,
-            nok_estimated=total_agg.nok_estimated,
-            lead=("",), note=_flex_cell(f"per session (top {n})"),
+            nok_cost=report.total.cost_nok / n if nok.enabled else 0.0,
+            nok_estimated=report.total.nok_estimated,
+            lead=(f"top {n}",) if narrow else ("",), note=_flex_cell(f"per session (top {n})"),
         )
     # Average across ALL sessions
     all_n = report.n_all
