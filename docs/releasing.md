@@ -115,3 +115,5 @@ A checkout is still the other way in: `git pull` in it tracks `main`, and the wh
 ride along on the GitHub Release as assets. Only a Homebrew install is told it is out of date —
 `statusline._render_update` names `brew upgrade` and there is no other upgrade route it can
 name.
+
+Temporary line for a CI check.
