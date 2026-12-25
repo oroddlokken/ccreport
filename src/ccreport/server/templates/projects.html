@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% block title %}Projects · ccreport{% endblock %}
 {% block content %}
 <h1>Projects</h1>
 <p class="hint">A name replaces the one that machine pushed everywhere this server draws — the
@@ -7,28 +8,35 @@ two rows to draw them as one project. The records keep the names they arrived wi
 field to go back to them.</p>
 
 {% if projects %}
+<form method="get" action="/settings/projects" role="search" class="filter">
+  <input type="search" name="q" value="{{ q }}" autocomplete="off"
+         aria-label="Filter by project, name or machine" placeholder="Filter by project, name or machine">
+  <button type="submit" class="ghost">Filter</button>
+  <span class="dim" role="status">{{ hidden | reject | list | length }} of {{ projects | length }}</span>
+</form>
 <div class="table-scroll">
 <table>
   <thead>
     <tr>
-      <th scope="col">Machine</th><th scope="col">Pushed as</th>
-      <th scope="col" class="num">Records</th><th scope="col" class="num">Cost</th>
+      <th scope="col" class="wide">Machine</th><th scope="col">Pushed as</th>
+      <th scope="col" class="num wide">Records</th><th scope="col" class="num wide">Cost</th>
       <th scope="col">Name</th>
     </tr>
   </thead>
   <tbody>
     {% for p in projects %}
-    <tr>
-      <td>{{ p.machine }}</td>
+    <tr {% if hidden[loop.index0] %}hidden{% endif %}>
+      <td class="wide">{{ p.machine }}</td>
       {# The displayed name, not the pushed one: /{dimension}/{key} matches what
          the breakdown shows, so an aliased row linked by its pushed name 404s. #}
       <td class="mono"><a href="/project/{{ (p.alias or p.project) | urlencode }}">{{ p.project }}</a></td>
-      <td class="num" data-int="{{ p.records }}">{{ "{:,}".format(p.records) }}</td>
-      <td class="num" data-usd="{{ p.cost }}">{{ "${:,.2f}".format(p.cost) }}</td>
+      <td class="num wide" data-int="{{ p.records }}">{{ "{:,}".format(p.records) }}</td>
+      <td class="num wide" data-usd="{{ p.cost }}">{{ "${:,.2f}".format(p.cost) }}</td>
       <td>
         <form method="post" action="/settings/projects/alias" class="rename">
           <input type="hidden" name="machine_id" value="{{ p.machine_id }}">
           <input type="hidden" name="project" value="{{ p.project }}">
+          <input type="hidden" name="q" value="{{ q }}">
           <input name="alias" value="{{ p.alias or '' }}" autocomplete="off"
                  aria-label="Name for {{ p.project }} on {{ p.machine }}"
                  placeholder="{{ p.project }}">
@@ -40,6 +48,7 @@ field to go back to them.</p>
   </tbody>
 </table>
 </div>
+<script src="{{ asset('projects.js') }}"></script>
 {% else %}
 <p class="dim">No machine has pushed a named project yet.</p>
 {% endif %}

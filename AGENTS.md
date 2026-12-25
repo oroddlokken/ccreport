@@ -356,6 +356,17 @@ Detailed calculations: `docs/calculation-reference.md`. Read on demand.
   `days` stays in the URL as the range that "Clear selection" goes back to, and
   the links to entity pages pass the span on. A period page ignores it. These
   views are in the bounded `_DETAIL_CACHE`, not in the index's
+- The same from/to come from a sideways finger drag (`selectByTouch` in
+  dashboard.js, since uPlot listens to the mouse alone) and from the two date
+  fields, which are what a keyboard and a page without scripting have
+- A name nothing stored answers to is a 404 with a page of its own.
+  `dashboard.is_known` reads the whole history to say so, and only for a page
+  that came out empty: a name that is idle in the range, hidden by the
+  redacted-spend cookie, or a machine that has not pushed yet is a real one
+- The tiles on `/limits` are the windows that have not reset, whatever the range
+  toggle says. `LimitsView.running_at` drops one whose reset has passed since the
+  view was built, because the cache holds a view until a push or midnight. "Last
+  change" is not "last seen": a reading is stored only when it moves
 - A month or year *row* is priced for the days the page covers of it, up to
   today, and says "5 of 30 days" where that is not all of them
   (`dashboard._price_rows`): five days of spend against a whole month's plan

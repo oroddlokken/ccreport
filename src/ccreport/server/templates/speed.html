@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% block title %}Speed · ccreport{% endblock %}
 {% macro secs(value) %}{% if value is none %}—{% else %}{{ "%.1f" | format(value) }}s{% endif %}{% endmacro %}
 {% macro cells(row) %}
         <td class="num" data-int="{{ row.calls }}">{{ "{:,}".format(row.calls) }}</td>
