@@ -447,5 +447,10 @@ tr.part td { color: var(--dim); }
   font-variant-numeric: tabular-nums;
 }
 
-/* The vendored uPlot select box is 7% black, invisible on this surface. */
-.u-select { background: color-mix(in srgb, var(--accent) 18%, transparent); }
+/* The vendored uPlot select box is 7% black, invisible on this surface. Its
+   stylesheet loads after this one, so the selector has to be the stronger. The
+   edges are a shadow because a border would show on the empty box too. */
+.uplot .u-select {
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+  box-shadow: inset 1px 0 var(--accent), inset -1px 0 var(--accent);
+}
