@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% block title %}Dashboard · ccreport{% endblock %}
 {% block head %}
 <link rel="stylesheet" href="{{ asset('vendor/uPlot.min.css') }}">
 {% endblock %}
@@ -19,6 +20,14 @@
     {% endif %}
     <a class="toggle refresh" href="/?days={{ view.days }}{{ span_query }}&by={{ dimension }}&metric={{ metric }}">Refresh</a>
   </span>
+  <form method="get" action="/" class="days">
+    <input type="hidden" name="days" value="{{ view.days }}">
+    <input type="hidden" name="by" value="{{ dimension }}">
+    <input type="hidden" name="metric" value="{{ metric }}">
+    <input type="date" name="from" value="{{ view.start }}" required aria-label="First day">
+    <input type="date" name="to" value="{{ view.end }}" required aria-label="Last day">
+    <button type="submit" class="ghost">Show</button>
+  </form>
 </div>
 
 <section class="headline">

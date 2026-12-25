@@ -46,6 +46,8 @@
     // The sibling links (ranges, Refresh, the other toggle group) were also
     // rendered with the old value; rewrite their hrefs so a later click
     // carries this choice instead of reverting it.
+    const kept = document.querySelector(`form.days input[name="${key}"]`);
+    if (kept) kept.value = value;
     const owner = key === "metric" ? "metric" : "dimension";
     document.querySelectorAll("a.toggle").forEach((link) => {
       if (link.classList.contains(owner)) return;
@@ -90,6 +92,41 @@
     url.searchParams.set("from", days[0]);
     url.searchParams.set("to", days[days.length - 1]);
     open(url);
+  }
+
+  // uPlot listens to the mouse alone. A finger that moves sideways selects as
+  // the mouse does; the CSS gives an up or down swipe to the page, which then
+  // cancels the pointer here. A tap still reaches uPlot as a mouse event.
+  function selectByTouch(u) {
+    let start = null;
+    const at = (e) => {
+      const box = u.over.getBoundingClientRect();
+      return Math.min(Math.max(e.clientX - box.left, 0), box.width);
+    };
+    const mark = (left, width) =>
+      u.setSelect({ left, width, top: 0, height: u.over.clientHeight }, false);
+    u.over.addEventListener("pointerdown", (e) => {
+      if (e.pointerType === "mouse" || !e.isPrimary) return;
+      start = at(e);
+      u.over.setPointerCapture(e.pointerId);
+    });
+    u.over.addEventListener("pointermove", (e) => {
+      if (start === null || !e.isPrimary) return;
+      const x = at(e);
+      mark(Math.min(start, x), Math.abs(x - start));
+      u.setCursor({ left: x, top: u.over.clientHeight / 2 });
+    });
+    u.over.addEventListener("pointercancel", () => {
+      start = null;
+      mark(0, 0);
+    });
+    u.over.addEventListener("pointerup", (e) => {
+      if (start === null || !e.isPrimary) return;
+      const moved = Math.abs(at(e) - start);
+      start = null;
+      if (moved >= 8) selectDays(u);
+      else mark(0, 0);
+    });
   }
 
   function clearDays() {
@@ -157,6 +194,7 @@
     };
     if (chart) chart.destroy();
     chart = new uPlot(opts, data, box);
+    selectByTouch(chart);
   }
 
   const metricTabs = [...document.querySelectorAll(".toggle.metric")];

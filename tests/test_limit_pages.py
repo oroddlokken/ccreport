@@ -478,3 +478,45 @@ class TestCachedWindows:
         assert limits.cached_window(
             app.state.db, "session", RESET, None, "me@example.net",
         ) is view
+
+
+class TestRunningNow:
+    """The tiles above the tables: windows that have not reset."""
+
+    def _push(self, app, *samples, machine="laptop-1"):
+        TestClient(app).post("/v1/ingest", headers=sf.auth(sf.mint_for(app, machine, machine)),
+                             json=sf.sample_batch(list(samples)))
+
+    def _tiles(self, app, days=30):
+        return limits.build(app.state.db.connect(), days, NOW).running
+
+    def test_two_machines_on_one_window_are_one_tile(self, app, client):
+        [tile] = self._tiles(app)
+        assert (tile.used_pct, tile.resets_at) == (61.0, RESET)
+        assert tile.changed_at == pytest.approx(_ts(1.0))
+        assert tile.label == "Session (5h) · me@example.net"
+        assert 'aria-label="Running now"' in client.get("/limits").text
+
+    def test_a_window_that_has_reset_has_none(self, app):
+        view = limits.build(app.state.db.connect(), 30, NOW)
+        assert view.running_at(RESET - 1)
+        assert view.running_at(RESET + 1) == []
+        assert limits.build(app.state.db.connect(), 30, NOW + timedelta(hours=2)).running == []
+
+    def test_the_page_leaves_the_section_out(self, tmp_path):
+        empty = TestClient(create_app(sf.config(tmp_path / "other")))
+        assert "Running now" not in empty.get("/limits").text
+
+    def test_a_scoped_window_names_its_model(self, app):
+        self._push(app, sf.sample(ts=_ts(1.5), window="scoped", model="Fable", used_pct=3.0,
+                                  resets_at=RESET + 86_400))
+        assert [tile.label for tile in self._tiles(app)] == [
+            "Session (5h) · me@example.net", "Scoped model (7d) · Fable · me@example.net"]
+
+    def test_a_rebased_window_shows_the_quota_in_force(self, rebased):
+        rows = [row for group in limits.build(rebased.state.db.connect(), 30, NOW).groups
+                for row in group.rows if row.instance.window == "week"]
+        live = max(rows, key=lambda row: row.instance.stretch)
+        tile = next(t for t in self._tiles(rebased) if t.label.startswith("Week"))
+        assert tile.used_pct == live.instance.peak
+        assert live.instance.stretch > 0

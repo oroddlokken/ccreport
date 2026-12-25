@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import time
 
 import pytest
@@ -678,6 +679,28 @@ class TestProjectsPage:
         return client.post("/settings/projects/alias", data={
             "machine_id": machine_id, "project": project, "alias": alias,
         })
+
+    def _shown(self, client, q):
+        body = client.get("/settings/projects", params={"q": q}).text
+        rows = re.findall(r"<tr (hidden)?>.*?/project/[^>]*>([^<]+)</a>", body, re.DOTALL)
+        return {name for hidden, name in rows if not hidden}
+
+    def test_the_filter_matches_project_name_and_machine(self, client):
+        self._both(client)
+        self._rename(client, "neo", "project1", "Shared")
+        assert self._shown(client, "") == {"project1", "project2"}
+        assert self._shown(client, "PROJECT2") == {"project2"}
+        assert self._shown(client, "shared") == {"project1"}
+        assert self._shown(client, "mbp") == {"project2"}
+        assert self._shown(client, "nothing") == set()
+        assert "1 of 2" in client.get("/settings/projects?q=mbp").text
+
+    def test_a_save_comes_back_to_the_filter(self, client):
+        self._both(client)
+        resp = client.post("/settings/projects/alias", follow_redirects=False, data={
+            "machine_id": "neo", "project": "project1", "alias": "x", "q": "a&b/c"})
+        assert resp.headers["location"] == "/settings/projects?q=a%26b/c"
+        assert 'name="q" value="pro"' in client.get("/settings/projects?q=pro").text
 
     def test_the_field_comes_back_holding_what_was_set(self, client):
         self._both(client)

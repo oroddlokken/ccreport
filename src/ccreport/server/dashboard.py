@@ -948,6 +948,21 @@ def _period_records(conn, start: datetime, end: datetime, days: set[str],
     return [item for item in load(conn, filters) if item.record.day_key() in days]
 
 
+def is_known(conn, scope: Scope) -> bool:
+    """Whether anything stored answers to the name a detail page was asked for.
+
+    Reads the whole history, so a caller asks only about a page that came out
+    empty: a name idle in one range, or whose records the redacted-spend cookie
+    hides, is a real one. A machine that has a token and has pushed nothing is too.
+    """
+    if scope.dimension == "machine" and conn.execute(
+        "SELECT 1 FROM machines WHERE label = ?", (scope.key,),
+    ).fetchone():
+        return True
+    key_of = _DIMENSION_KEYS[scope.dimension]
+    return any(str(key_of(item)) == scope.key for item in reports.load_grouped(conn))
+
+
 def _visible(merged: list[reports.MergedRecord], hide_redacted: bool) -> list[reports.MergedRecord]:
     """*merged*, less the records whose project name their machine stripped.
 

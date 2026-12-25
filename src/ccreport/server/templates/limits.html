@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% block title %}Limits · ccreport{% endblock %}
 {% block content %}
 
 <div class="range">
@@ -14,6 +15,19 @@
     {% endfor %}
   </span>
 </div>
+
+{% if running %}
+<section class="tiles" aria-label="Running now">
+  {% for tile in running %}
+  <div class="tile">
+    <div class="tile-label dim">{{ tile.label }}</div>
+    <div class="tile-value">{{ "%.1f" | format(tile.used_pct) }}%</div>
+    <div class="tile-sub dim">resets <span data-ts="{{ tile.resets_at }}">{{ tile.resets_at | when }}</span></div>
+    <div class="tile-sub dim">last change <span data-ts="{{ tile.changed_at }}">{{ tile.changed_at | when }}</span></div>
+  </div>
+  {% endfor %}
+</section>
+{% endif %}
 
 {% for group in view.groups %}
 <section>

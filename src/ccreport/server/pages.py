@@ -337,25 +337,36 @@ def set_tiers(request: Request, account_uuid: str, timeline: str = Form("")):
 
 
 @router.get("/settings/projects", response_class=HTMLResponse)
-def projects(request: Request):
+def projects(request: Request, q: str = Query(default="")):
     """Every (machine, project) pair that has pushed, each a field for its name.
+
+    *q* hides the rows it does not match. They are still sent, because
+    projects.js filters the same rows as the field is typed in.
 
     One row per pair rather than per name: a project name is only unique within
     the machine that pushed it, and folding two machines' names into one row is
     what typing the same name in both fields does.
     """
     projects = _overview(request, _PROJECTS_CACHE, reports.project_overview)
-    return templates.TemplateResponse(request, "projects.html", {"projects": projects})
+    wanted = q.strip().casefold()
+    return templates.TemplateResponse(request, "projects.html", {
+        "projects": projects, "q": q,
+        "hidden": [
+            wanted not in f"{p['project']}\n{p['alias'] or ''}\n{p['machine']}".casefold()
+            for p in projects
+        ],
+    })
 
 
 @router.post("/settings/projects/alias")
 def set_project_alias(request: Request, machine_id: str = Form(...), project: str = Form(...),
-                      alias: str = Form("")):
+                      alias: str = Form(""), q: str = Form("")):
     """Name one machine's project, or clear the name back to what it pushed.
 
     The machine and the project ride in the form rather than in the path: a
     project name is free text and carries slashes often enough that a path
-    segment would have to be decoded before it could be matched.
+    segment would have to be decoded before it could be matched. *q* is the
+    list's filter, so that the redirect comes back to the same rows.
 
     The stored records are untouched, and the dashboard picks the name up
     because db.content_stamp reads project_aliases.
@@ -365,7 +376,8 @@ def set_project_alias(request: Request, machine_id: str = Form(...), project: st
         raise HTTPException(status_code=404, detail=f"No project {project!r} on {machine_id}.")
     db.set_project_alias(conn, machine_id, project, alias, time.time())
     conn.commit()
-    return RedirectResponse(url="/settings/projects", status_code=303)
+    back = f"/settings/projects?q={quote(q)}" if q.strip() else "/settings/projects"
+    return RedirectResponse(url=back, status_code=303)
 
 
 def _bad_cidr(networks: str) -> str | None:
@@ -476,6 +488,7 @@ def limit_windows(request: Request, days: int = Query(default=dashboard.DEFAULT_
     view = limits.cached_build(request.app.state.db, days)
     return templates.TemplateResponse(request, "limits.html", {
         "view": view,
+        "running": view.running_at(time.time()),
         "ranges": dashboard.RANGES,
         "range_labels": dashboard.RANGE_LABELS,
     })
@@ -569,6 +582,9 @@ def detail(request: Request, dimension: str, key: str,
     entry: one entity per model, project, machine, account, day, week, month and year
     is a key space that grows daily, where the index's is one per range toggle.
 
+    A name nothing stored answers to is a 404 with a page of its own: at $0.00 a
+    misspelled project looks like a real one nobody worked on.
+
     A period key the period cannot be keyed on is a 404 for the same reason:
     /month/2026-13 is a mistyped URL, and its empty page reads as an idle month.
     """
@@ -583,6 +599,10 @@ def detail(request: Request, dimension: str, key: str,
         )
     except ValueError as exc:
         raise HTTPException(status_code=404, detail=f"{key} is not a {dimension}.") from exc
+    if not scope.is_period and not view.accounts and not dashboard.is_known(database.connect(), scope):
+        return templates.TemplateResponse(
+            request, "missing.html", {"scope": scope}, status_code=404,
+        )
     return templates.TemplateResponse(request, "detail.html", {
         "view": view,
         "scope": scope,

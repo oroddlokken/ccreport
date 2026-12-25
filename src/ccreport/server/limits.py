@@ -82,6 +82,18 @@ class WindowGroup:
 
 
 @dataclass
+class RunningWindow:
+    """One tile: a window that had not reset when the page was built."""
+
+    label: str
+    used_pct: float
+    resets_at: float
+    changed_at: float
+    """When the percentage last moved. A reading is stored only then, so this
+    does not say when the window was last looked at."""
+
+
+@dataclass
 class LimitsView:
     """Everything the window list page shows."""
 
@@ -89,6 +101,11 @@ class LimitsView:
     start: str
     end: str
     groups: list[WindowGroup] = field(default_factory=list)
+    running: list[RunningWindow] = field(default_factory=list)
+
+    def running_at(self, now: float) -> list[RunningWindow]:
+        """The tiles still true at *now*: a held view outlives a window's reset."""
+        return [tile for tile in self.running if tile.resets_at > now]
 
 
 @dataclass
@@ -311,6 +328,44 @@ def _rows(conn, samples: list[dict], now: float) -> list[WindowRow]:
     return rows
 
 
+RUNNING_SPAN = timedelta(days=8)
+"""How far back a running window can have a reading: the longest one is a week."""
+
+
+def _running(conn, now: datetime) -> list[RunningWindow]:
+    """The windows that have not reset, whatever range the page is on.
+
+    One per account, window and model. A plan change cuts a window in stretches,
+    and the last one is the quota in force. Unpriced, because a tile shows how
+    full a window is and the table under it has the rest.
+    """
+    samples = db.load_rate_limit_samples(
+        conn, (now - RUNNING_SPAN).timestamp(), now.timestamp() + 1)
+    latest: dict[tuple, tuple[str, windows.WindowInstance]] = {}
+    for account, instance, _machines in _merged_instances(
+        samples, db.account_aliases(conn), _tier_changes(conn),
+    ):
+        key = (account, instance.window, instance.model)
+        held = latest.get(key)
+        if instance.resets_at > now.timestamp() and (
+            held is None or windows.instance_order(held[1]) < windows.instance_order(instance)
+        ):
+            latest[key] = account, instance
+    ordered = sorted(latest.values(), key=lambda pair: (windows.instance_order(pair[1])[0], pair[0]))
+    return [
+        RunningWindow(
+            label=" · ".join(filter(None, (
+                windows.LIMIT_WINDOW_LABELS.get(instance.window, instance.window),
+                instance.model, account,
+            ))),
+            used_pct=instance.peak,
+            resets_at=instance.resets_at,
+            changed_at=instance.samples[-1]["ts"],
+        )
+        for account, instance in ordered
+    ]
+
+
 def _bounds(days: int, now: datetime) -> tuple[datetime, datetime]:
     """The span a range toggle selects, in whole local days like the dashboard's."""
     if days == dashboard.ALL_TIME:
@@ -333,6 +388,7 @@ def build(conn, days: int, now: datetime | None = None) -> LimitsView:
         days=days,
         start=start.strftime("%Y-%m-%d"),
         end=(end - timedelta(days=1)).strftime("%Y-%m-%d"),
+        running=_running(conn, now),
         groups=[
             WindowGroup(
                 window=window,

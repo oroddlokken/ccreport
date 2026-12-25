@@ -1540,3 +1540,40 @@ class TestPeriodLinks:
         assert 'href="/month/2019-02?days=' in body
         assert 'href="/month/2019-04?days=' in body
         assert 'aria-label="previous month, 2019-02"' in body
+
+
+class TestDayFields:
+    """The selection for a keyboard, or a page without scripting."""
+
+    def test_they_show_the_span_and_keep_the_rest_of_the_url(self, client):
+        first, last = (NOW.date() - timedelta(days=n) for n in (3, 2))
+        body = client.get(f"/?days=30&by=project&metric=tokens&from={first}&to={last}").text
+        form = re.search(r'<form method="get" action="/" class="days">(.*?)</form>', body, re.DOTALL)
+        assert form
+        fields = dict(re.findall(r'name="(\w+)" value="([^"]*)"', form[1]))
+        assert fields == {"days": "30", "by": "project", "metric": "tokens",
+                          "from": str(first), "to": str(last)}
+        page = client.get("/", params=fields)
+        assert page.status_code == 200
+        assert "Clear selection" in page.text
+
+    def test_without_a_selection_they_show_the_range(self, client):
+        body = client.get("/?days=7").text
+        assert f'name="to" value="{NOW:%Y-%m-%d}"' in body
+        assert f'name="from" value="{NOW.date() - timedelta(days=6)}"' in body
+
+
+class TestTitles:
+    def test_the_page_comes_first(self, client):
+        monday = dashboard.week_key(f"{NOW:%Y-%m-%d}")
+        for path, title in (
+            ("/", "Dashboard"), ("/limits", "Limits"), ("/speed", "Speed"),
+            ("/settings", "Settings"), ("/settings/machines", "Machines"),
+            ("/settings/accounts", "Accounts"), ("/settings/projects", "Projects"),
+            ("/settings/machines/desk-1", "Desk"), ("/settings/accounts/work/tiers", "Plans"),
+            ("/project/projA", "projA"), ("/account/work@example.net", "work@example.net"),
+            (f"/day/{NOW:%Y-%m-%d}", f"{NOW:%Y-%m-%d}"), (f"/week/{NOW:%Y-%m-%d}", f"week {monday}"),
+            (f"/month/{NOW:%Y-%m}", f"{NOW:%Y-%m}"), (f"/year/{NOW:%Y}", f"{NOW:%Y}"),
+            ("/project/<x>", "&lt;x&gt;"),
+        ):
+            assert f"<title>{title} · ccreport</title>" in client.get(path).text, path

@@ -1,0 +1,9 @@
+{% extends "base.html" %}
+{% block title %}{{ scope.key }} · ccreport{% endblock %}
+{% block content %}
+<section class="detail-head">
+  <h1>{{ scope.key or "No name" }}</h1>
+  <p class="dim">No {{ scope.dimension }} has this name. It may be misspelled, or it was renamed.</p>
+  <p><a href="/{% if scope.dimension != "account" %}?by={{ scope.dimension }}{% endif %}">All {{ scope.dimension }}s</a></p>
+</section>
+{% endblock %}

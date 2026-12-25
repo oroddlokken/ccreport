@@ -181,6 +181,18 @@ form.rename { margin: 0; gap: .4rem; align-items: center; flex-wrap: nowrap; }
    is last and takes the table's slack, and a field that grew with it read as
    the row's main event next to the counts it sits beside. */
 form.rename input { width: 11rem; min-width: 0; padding: .3rem .5rem; }
+/* On a phone a settings table is what names the row and the field for its name,
+   so that Save is on the screen. The other columns are on a wider one. */
+@media (max-width: 40rem) {
+  .table-scroll .wide { display: none; }
+  .table-scroll th, .table-scroll td { padding-inline: .5rem; }
+  .table-scroll td.mono, .table-scroll td.name { overflow-wrap: anywhere; }
+  form.rename input { width: 7rem; }
+  /* The accounts table keeps its Plan column too, so Save goes under the field. */
+  form.rename.stacked { flex-wrap: wrap; }
+}
+form.filter { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem; margin: .9rem 0; }
+form.filter input { width: min(24rem, 100%); }
 
 /* The plan timeline is a document, not a field: it stacks and takes the width,
    where the flex row above lays fields out side by side. */
@@ -327,8 +339,12 @@ main a.toggle:hover { text-decoration: none; }
 .chart-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 0 1rem; }
 .chart-box { min-width: 0; }
 .hint-drag { font-size: .8rem; font-weight: 400; margin-left: .5rem; }
-/* uPlot has no touch handling, so a finger cannot make the selection. */
-@media (hover: none) { .hint-drag { display: none; } }
+/* A sideways swipe selects days and an up or down one still scrolls the page. */
+#chart .u-over { touch-action: pan-y; }
+form.days { display: inline-flex; flex-wrap: wrap; align-items: center; gap: .4rem; margin: 0; }
+/* With the fields there are three things in the row; the ranges stay beside them. */
+@media (min-width: 60rem) { .range .toggles { margin-left: auto; } }
+form.days input { width: auto; padding: .1rem .4rem; font-size: .8rem; color-scheme: dark; }
 /* Reserved before uPlot mounts: 200px canvas plus a two-row legend, so the
    tiles and breakdown do not jump when the script lands. */
 #chart { margin-top: .5rem; min-height: 264px; }

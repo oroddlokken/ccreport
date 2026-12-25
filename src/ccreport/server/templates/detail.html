@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% block title %}{% if scope.dimension == "week" %}week {{ view.start }}{% else %}{{ scope.key }}{% endif %} · ccreport{% endblock %}
 {% block head %}
 <link rel="stylesheet" href="{{ asset('vendor/uPlot.min.css') }}">
 {% endblock %}

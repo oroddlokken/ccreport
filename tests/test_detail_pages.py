@@ -111,14 +111,39 @@ class TestRouting:
         assert client.get("/settings/machines").status_code == 200
 
     def test_a_key_with_a_slash_survives_the_round_trip(self, client):
+        token = sf.mint_for(client.app, "neo", "neo")
+        client.post("/v1/ingest", headers=sf.auth(token), json=sf.batch(
+            [_rec(1, 12, "work", "one/two", "claude-haiku-4-5")], path="/p/slash.jsonl", label="neo"))
         resp = client.get("/project/one/two")
         assert resp.status_code == 200
-        assert "one/two" in resp.text
+        assert "<h1>one/two</h1>" in resp.text
 
-    def test_an_entity_with_no_records_is_an_empty_page(self, client):
-        body = client.get("/machine/never-pushed").text
-        assert "Nothing in this range." in body
-        assert "$0.00" in body
+    def test_an_entity_idle_in_the_range_is_an_empty_page(self, client):
+        """It is a real name, and so is a machine that has not pushed yet."""
+        client.post("/v1/ingest", headers=sf.auth(sf.mint_for(client.app, "neo", "neo")), json=sf.batch(
+            [_rec(40, 12, "work", "old", "claude-haiku-4-5")], path="/p/old.jsonl", label="neo"))
+        sf.mint_for(client.app, "fresh", "Fresh")
+        for path in ("/project/old?days=7", "/machine/Fresh"):
+            resp = client.get(path)
+            assert resp.status_code == 200, path
+            assert "Nothing in this range." in resp.text
+            assert "$0.00" in resp.text
+
+    @pytest.mark.parametrize("dimension", ["project", "model", "account", "machine", "tool"])
+    def test_a_name_nothing_answers_to_is_a_404(self, client, dimension):
+        """At $0.00 a misspelled name looks like a real one nobody worked on."""
+        resp = client.get(f"/{dimension}/nob<ody")
+        assert resp.status_code == 404
+        assert f"No {dimension} has this name." in resp.text
+        assert "<h1>nob&lt;ody</h1>" in resp.text
+        assert "$0.00" not in resp.text
+
+    def test_a_project_the_cookie_hides_is_not_missing(self, client):
+        """Its records are left out of the page, not out of the server."""
+        client.post("/v1/ingest", headers=sf.auth(sf.mint_for(client.app, "neo", "neo")), json=sf.batch(
+            [_rec(1, 12, "work", None, "claude-haiku-4-5")], path="/p/r.jsonl", label="neo"))
+        client.cookies.set("hide_redacted", "1")
+        assert client.get("/project/work@example.net/aggregated").status_code == 200
 
     def test_the_page_is_behind_the_network_gate(self, tmp_path):
         gated = TestClient(create_app(sf.config(tmp_path, networks=["10.0.0.0/8"])))
