@@ -1608,7 +1608,8 @@ wants a fall of more than `REBASE_DROP_PP` and readings after it that confirm it
   than `REBASE_DROP_PP` under the old level;
 - to more than that, where nobody was working at the reset, `RESET_CLIMB_READINGS`
   (3) in a row that each rise by at most `RESET_CLIMB_STEP_PP` (3.0) and stay that
-  far under the old level.
+  far under both of the last two readings before the fall. Both, because a single
+  stray high reading is followed by a climb as well.
 
 An idle session drawing an old reading falls as far, but jumps back instead of
 climbing. On 3833 stored readings the two together find all five quotas that

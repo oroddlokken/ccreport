@@ -446,9 +446,12 @@ def _reset_early(samples: Sequence[dict], at: int) -> bool:
     """Whether samples[at] is the first reading of a quota cleared before its reset time.
 
     A fall that the readings after it confirm. To 0%, one reading that stays under
-    the old level is enough; from higher up, RESET_CLIMB_READINGS have to climb
-    without a jump. So a reset shows one or two readings late, and a machine that
-    last looked when the window was new does not split it.
+    the old level is enough. From higher up, RESET_CLIMB_READINGS have to climb
+    without a jump, and the two readings before the fall both have to be at the old
+    level: one stray 13% among readings of 5% is followed by a climb too.
+
+    So a reset shows one or two readings late, and a machine that last looked when
+    the window was new does not split it.
     """
     if at == 0:
         return False
@@ -458,8 +461,11 @@ def _reset_early(samples: Sequence[dict], at: int) -> bool:
         return False
     if after[0] < RESET_READING_PP and old - after[1] > REBASE_DROP_PP:
         return True
+    if at < 2:
+        return False
+    level = min(old, samples[at - 2]["used_pct"])
     return (len(after) == RESET_CLIMB_READINGS
-            and old - after[-1] > REBASE_DROP_PP
+            and level - after[-1] > REBASE_DROP_PP
             and all(0 < b - a <= RESET_CLIMB_STEP_PP for a, b in pairwise(after)))
 
 

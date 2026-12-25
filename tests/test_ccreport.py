@@ -2665,6 +2665,8 @@ class TestRebasedWindows:
         [5.0, 13.0, 4.0, 5.0, 4.0, 13.0], [6.0, 7.0, 1.0, 7.0, 1.0, 7.0],
         [40.0, 43.0, 33.0], [68.0, 69.0, 18.0, 69.0, 70.0], [20.0, 23.0, 13.0, 27.0, 28.0],
         [11.0, 13.0, 7.0, 7.0, 13.0],
+        # One stray high reading, not a low one: the server's 2026-09-05.
+        [3.0, 4.0, 5.0, 13.0, 5.0, 6.0, 8.0, 11.0], [13.0, 5.0, 6.0, 8.0],
     ])
     def test_an_idle_sessions_old_readings_do_not_cut(self, readings):
         """Patterns off the stored history: each falls far, and none climbs from there."""
@@ -2753,7 +2755,7 @@ class TestObservedRebase:
     def test_a_climb_from_a_low_reading_answers_the_first_of_it(self):
         from ccreport.windows import observed_rebase
 
-        samples = self._samples([10.0, 33.0, 6.0, 7.0, 8.0])
+        samples = self._samples([32.0, 33.0, 6.0, 7.0, 8.0])
         assert observed_rebase(samples, ()) == samples[2]["ts"]
 
     def test_an_early_reset_answers_its_first_reading(self):
