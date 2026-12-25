@@ -7,6 +7,9 @@
 - **Drag across days on the server dashboard's Daily chart to filter the whole page to them.** The total, accounts, tiles and breakdown tables then cover only those days. The dates are in the URL, so you can reload or share the page, and links to a project, model, account or machine keep them. "Clear selection" or a double-click goes back to the full range.
 - **The server has a year breakdown and a page for each year**, such as `/year/2026`. The current year's plan cost is counted to the end of this month.
 - **Day, week, month and year pages link to the previous and next one.** Project, model, account and machine links on them open for the same dates.
+- **Select days on the server dashboard by swiping across the chart, or with two date fields.**
+- **Limits shows the windows running now as tiles**, with how full each one is and when it resets.
+- **The server's project list has a filter field.**
 
 ### Changed
 
@@ -17,6 +20,8 @@
 - **"Value vs plan" no longer shows more kroner saved than the total**, and a month or year that is only partly on the page is compared with the plan for those days.
 - **Charts on the server's detail pages start at zero**, their first and last bars are whole, an account keeps its colour, and "Other" is grey.
 - **The server's pages no longer scroll sideways on a phone.**
+- **A project, model, account, machine or tool that doesn't exist gives a "not found" page** instead of one that shows $0.00.
+- **Every server page has its own browser title**, and names can be edited on a phone without scrolling sideways.
 - **The server's day page shows work in the right hours on days the clocks change.** After the change, everything on the page was one hour off.
 - **The server's date ranges start and end at midnight after the clocks change.** For as long after the change as the range is long, the first day started an hour too early or too late, so an hour of work was left out or counted too much.
 - **The status line's context limit follows your auto-compact window.** It used to assume compaction near 967k on every 1M model. With an 850k window it now shows 817k, which is about where Claude Code compacts, and with nothing configured it shows 367k. It also picks up `CLAUDE_CODE_AUTO_COMPACT_WINDOW` and `--autocompact`.
