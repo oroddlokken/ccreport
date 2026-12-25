@@ -3,6 +3,8 @@
 <link rel="stylesheet" href="{{ asset('vendor/uPlot.min.css') }}">
 {% endblock %}
 {% block content %}
+{# Added to every link that keeps the days selected on the dashboard's chart. #}
+{% set span_query = "&from=" ~ view.start ~ "&to=" ~ view.end if view.chosen else "" %}
 
 <div class="range">
   {# A period page says what span it drew here and nowhere else: its key and its
@@ -23,10 +25,13 @@
   </span>
   <span class="toggles">
     {% for days in ranges %}
-    <a class="toggle {% if days == view.days %}on{% endif %}"
-       {% if days == view.days %}aria-current="true"{% endif %}
+    <a class="toggle {% if days == view.days and not view.chosen %}on{% endif %}"
+       {% if days == view.days and not view.chosen %}aria-current="true"{% endif %}
        href="/{{ scope.dimension }}/{{ scope.key | urlencode }}?days={{ days }}">{{ range_labels[days] }}</a>
     {% endfor %}
+    {% if view.chosen %}
+    <a class="toggle clear" href="/{{ scope.dimension }}/{{ scope.key | urlencode }}?days={{ view.days }}">Clear selection</a>
+    {% endif %}
   </span>
   {% endif %}
 </div>

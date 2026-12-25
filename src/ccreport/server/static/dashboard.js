@@ -22,6 +22,8 @@
   const selected = document.querySelector(".toggle.metric.on");
   let metric = selected ? selected.dataset.metric : "cost";
   let chart = null;
+  // uPlot's own steps from a day up; it reads 30 as a month and 365 as a year.
+  const DAY_STEPS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 15, 30, 60, 90, 120, 180, 365, 730, 1825];
 
   // Short ticks keep the y axis inside its gutter: "$1.9k" fits where
   // "$1,900.00" clips against the plot.
@@ -64,6 +66,37 @@
     });
   }
 
+  // Dragging across the chart loads the page for those days: the server folds
+  // the total, the tiles and every table again. The new page opens at the same
+  // scroll position, so the drag does not move the chart away from the reader.
+  const SCROLL_KEY = "ccreport-span-scroll";
+
+  function open(url) {
+    sessionStorage.setItem(SCROLL_KEY, String(window.scrollY));
+    window.location.assign(url);
+  }
+
+  const scrolled = sessionStorage.getItem(SCROLL_KEY);
+  sessionStorage.removeItem(SCROLL_KEY);
+  if (scrolled !== null) window.scrollTo(0, Number(scrolled));
+
+  function selectDays(u) {
+    const from = u.posToVal(u.select.left, "x");
+    const to = u.posToVal(u.select.left + u.select.width, "x");
+    let days = payload.days.filter((day, i) => xs[i] >= from && xs[i] <= to);
+    // A drag between two points contains neither; take the nearest day.
+    if (!days.length) days = [payload.days[u.valToIdx((from + to) / 2)]];
+    const url = new URL(window.location.href);
+    url.searchParams.set("from", days[0]);
+    url.searchParams.set("to", days[days.length - 1]);
+    open(url);
+  }
+
+  function clearDays() {
+    const clear = document.querySelector("a.toggle.clear");
+    if (clear) open(clear.href);
+  }
+
   function draw() {
     const data = [xs, ...payload.series.map((s) => s[metric])];
     // CCREPORT_LOCALE comes from format.js; the legend follows the same rules
@@ -81,6 +114,13 @@
       // Live, so the crosshair and hover points read the day's values out in
       // the legend -- without it they point at nothing.
       legend: { live: true },
+      cursor: {
+        // The selection is a page load, so uPlot's own zoom stays off. Under
+        // 5px a drag is a click that moved.
+        drag: { x: true, y: false, setScale: false, dist: 5 },
+        bind: { dblclick: () => clearDays },
+      },
+      hooks: { setSelect: [(u) => { if (u.select.width > 0) selectDays(u); }] },
       series: [
         { value: (u, ts) => (ts == null ? "--" : day.format(new Date(ts * 1000))) },
         ...payload.series.map((s, i) => ({
@@ -90,18 +130,23 @@
           width: 2,
           // Thirty daily points is too dense for markers; the cursor's own
           // hover point still lands on the day under the pointer.
-          points: { show: false },
+          // One day is one point, which a line cannot show.
+          points: { show: xs.length === 1 },
           paths: uPlot.paths.spline(),
           value: metric === "cost" ? money : count,
         })),
       ],
       scales: {
+        // uPlot widens an axis of one point by years; half a day on each side
+        // puts the point in the middle.
+        x: xs.length === 1 ? { range: () => [xs[0] - 43200, xs[0] + 43200] } : {},
         // Anchored at zero, with headroom so the spline's overshoot at a peak
         // is drawn rather than clipped flat against the plot edge.
         y: { range: (u, min, max) => [0, max * 1.08 || 1] },
       },
       axes: [
-        { stroke: INK, grid: { stroke: GRID } },
+        // Whole days at the least: a short selection would get ticks at 6am.
+        { stroke: INK, grid: { stroke: GRID }, incrs: DAY_STEPS.map((n) => n * 86400) },
         {
           stroke: INK,
           grid: { stroke: GRID },

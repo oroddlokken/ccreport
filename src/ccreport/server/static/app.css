@@ -304,7 +304,7 @@ main .span a:hover { color: var(--accent); text-decoration: underline; }
 .toggle.on:hover { color: var(--bg); }
 main a.toggle:hover { text-decoration: none; }
 /* Refresh is a verb among nouns; the gap keeps it from reading as a range. */
-.toggle.refresh { margin-left: .6rem; }
+.toggle.refresh, .toggle.clear { margin-left: .6rem; }
 
 .headline { margin-bottom: .75rem; }
 .figure { font-size: 2.2rem; font-weight: 600; letter-spacing: -0.02em; line-height: 1.1; margin: 0; }
@@ -321,6 +321,9 @@ main a.toggle:hover { text-decoration: none; }
 
 .chart-head { display: flex; justify-content: space-between; align-items: baseline; }
 .chart-box { min-width: 0; }
+.hint-drag { font-size: .8rem; font-weight: 400; margin-left: .5rem; }
+/* uPlot has no touch handling, so a finger cannot make the selection. */
+@media (hover: none) { .hint-drag { display: none; } }
 /* Reserved before uPlot mounts: 200px canvas plus a two-row legend, so the
    tiles and breakdown do not jump when the script lands. */
 #chart { margin-top: .5rem; min-height: 264px; }

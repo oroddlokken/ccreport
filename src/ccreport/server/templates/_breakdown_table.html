@@ -1,12 +1,12 @@
 {# One breakdown table. Included by the dashboard once per dimension and by a
    detail page once per scope, so the columns cannot drift between the two.
-   Takes: name (the dimension), rows, days.
+   Takes: name (the dimension), rows, days, and span_query from the page.
 
-   The month table carries two columns the others cannot: what the plan cost,
-   and what the month was worth against it. A model or a project has no
+   The month and year tables have two columns the others cannot: what the plan
+   cost, and what the period was worth against it. A model or a project has no
    subscription behind it, and a day or a week is shorter than the thing a plan
    is billed by. #}
-{% set planned = name == "month" %}
+{% set planned = name in ("month", "year") %}
 <table class="breakdown">
   <thead>
     <tr>
@@ -19,7 +19,7 @@
   <tbody>
     {% for row in rows %}
     <tr>
-      <td><a href="/{{ name }}/{{ row.key | urlencode }}?days={{ days }}">{{ row.key }}</a></td>
+      <td><a href="/{{ name }}/{{ row.key | urlencode }}?days={{ days }}{{ span_query }}">{{ row.key }}</a></td>
       <td class="num" data-usd="{{ row.cost }}">{{ "${:,.2f}".format(row.cost) }}</td>
       {% if planned %}
       <td class="num" {% if row.plan_usd is defined %}data-usd="{{ row.plan_usd }}"{% endif %}>

@@ -732,12 +732,12 @@ class TestPlanColumn:
         self._declare(app, "work", (self._long_ago(), "default_raven"))
         assert all("plan_usd" not in row for row in self._months(app).values())
 
-    def test_only_the_month_breakdown_gains_the_figure(self, app):
+    def test_only_the_month_and_year_breakdowns_gain_the_figure(self, app):
         """A model has no subscription; a day is shorter than a billing cycle."""
         self._declare(app, "work", (self._long_ago(), "default_claude_max_5x"))
         view = _view(app)
         for name, rows in view.breakdowns.items():
-            if name != "month":
+            if name not in {"month", "year"}:
                 assert all("plan_usd" not in row for row in rows)
 
     def test_the_page_draws_the_column(self, app, client):
@@ -748,7 +748,7 @@ class TestPlanColumn:
 
     def test_the_column_is_absent_from_the_other_tables(self, app, client):
         body = client.get("/?days=90&by=model").text
-        assert body.count(">Plan</th>") == 1
+        assert body.count(">Plan</th>") == 2
 
 
 class TestPlanTile:
@@ -1045,7 +1045,7 @@ class TestPlanSpanOnScopedPages:
         self._declare(app)
         key = _view(app, 90).breakdowns["month"][0]["key"]
         tile = present(self._tile(self._scoped(app, "month", key)))
-        opens, closes = dashboard._month_bounds(key)
+        opens, closes = dashboard._plan_bounds("month", key, NOW)
         plans = dashboard._Plans(app.state.db.connect(), {"work@example.net"})
         expected = present(plans.cost(opens, closes))
         assert f"${expected:,.0f}" in tile.subline.replace("$100.00", "$100")
@@ -1183,7 +1183,7 @@ class TestCoveredAxis:
 
     def test_a_month_page_charts_its_whole_month(self, app):
         key = _view(app, 90).breakdowns["month"][0]["key"]
-        opens, closes = dashboard._month_bounds(key)
+        opens, closes = dashboard._plan_bounds("month", key, NOW)
         view = self._scoped(app, "month", key)
         assert len(self._days(view)) == (closes - opens).days
 
@@ -1201,21 +1201,31 @@ class TestIdlePeriodStillLinksOutward:
         scope = dashboard.Scope(dimension=dimension, key=key)
         return dashboard.build(app.state.db.connect(), 30, NOW, scope=scope).breakdowns
 
-    def test_a_day_names_its_week_and_its_month(self):
+    def test_a_day_names_its_week_month_and_year(self):
         assert dashboard.containing_periods("day", self.IDLE) == {
-            "week": ["2019-03-04"], "month": ["2019-03"],
+            "week": ["2019-03-04"], "month": ["2019-03"], "year": ["2019"],
         }
 
     def test_a_week_takes_both_months_it_touches(self):
         assert dashboard.containing_periods("week", self.STRADDLE) == {
-            "month": ["2019-02", "2019-03"],
+            "month": ["2019-02", "2019-03"], "year": ["2019"],
+        }
+
+    def test_a_week_over_new_year_takes_both_years(self):
+        assert dashboard.containing_periods("week", "2026-12-31") == {
+            "month": ["2026-12", "2027-01"], "year": ["2026", "2027"],
         }
 
     def test_a_week_inside_one_month_names_it_once(self):
-        assert dashboard.containing_periods("week", self.IDLE) == {"month": ["2019-03"]}
+        assert dashboard.containing_periods("week", self.IDLE) == {
+            "month": ["2019-03"], "year": ["2019"],
+        }
 
-    def test_a_month_has_nothing_wider(self):
-        assert dashboard.containing_periods("month", "2019-03") == {}
+    def test_a_month_names_its_year(self):
+        assert dashboard.containing_periods("month", "2019-03") == {"year": ["2019"]}
+
+    def test_a_year_has_nothing_wider(self):
+        assert dashboard.containing_periods("year", "2019") == {}
 
     def test_an_idle_day_seeds_the_two_rows(self, app):
         rows = self._rows(app, "day", self.IDLE)
@@ -1253,3 +1263,138 @@ class TestIdlePeriodStillLinksOutward:
         assert 'href="/week/2019-03-04?days=' in body
         assert 'href="/month/2019-03?days=' in body
         assert "Nothing in this range." in body
+
+
+class TestYear:
+    """The widest period, and the one whose plan is not billed up front."""
+
+    def _declare(self, app):
+        from ccreport import tier_timeline
+        from ccreport.server import db
+
+        conn = app.state.db.connect()
+        db.set_account_tiers(conn, "work", [tier_timeline.Entry(
+            ts=datetime(2020, 1, 1, tzinfo=UTC).timestamp(), account="work",
+            organization_rate_limit_tier="default_claude_max_5x",
+        )], 1.0)
+        conn.commit()
+
+    @pytest.mark.parametrize(("year", "length"), [("2026", 365), ("2028", 366)])
+    def test_it_spans_every_day_of_the_year(self, year, length):
+        _, _, axis = dashboard.period_span("year", year)
+        assert (axis[0], axis[-1], len(axis)) == (f"{year}-01-01", f"{year}-12-31", length)
+
+    def test_the_rows_total_the_range(self, app):
+        view = _view(app, 90)
+        rows = view.breakdowns["year"]
+        assert {row["key"] for row in rows} == {
+            row["key"][:4] for row in view.breakdowns["month"]}
+        assert sum(row["cost"] for row in rows) == pytest.approx(view.total_cost)
+
+    def test_the_running_year_is_priced_to_the_end_of_this_month(self):
+        now = datetime(2027, 1, 9, 12, tzinfo=UTC)
+        assert dashboard._plan_bounds("year", "2027", now) == (
+            datetime(2027, 1, 1, tzinfo=UTC), datetime(2027, 2, 1, tzinfo=UTC))
+        assert dashboard._plan_bounds("year", "2026", now) == (
+            datetime(2026, 1, 1, tzinfo=UTC), datetime(2027, 1, 1, tzinfo=UTC))
+
+    def test_december_is_billed_until_new_year(self):
+        assert dashboard._billed_until(datetime(2026, 12, 25, 12, tzinfo=UTC)) == date(2027, 1, 1)
+
+    def test_the_page_and_its_row_divide_by_the_same_plan(self, app):
+        self._declare(app)
+        key = NOW.strftime("%Y")
+        view = dashboard.build(
+            app.state.db.connect(), 30, NOW, dashboard.Scope("year", key))
+        row = next(r for r in view.breakdowns["year"] if r["key"] == key)
+        tile = next(t for t in view.tiles if t.label == "Value vs plan")
+        assert tile.value == f"{row['plan_multiple']:.1f}x"
+
+    def test_the_routes(self, client):
+        assert client.get(f"/year/{NOW:%Y}").status_code == 200
+        for key in ("26", "abc", "2026-01", "9999"):
+            assert client.get(f"/year/{key}").status_code == 404, key
+
+    def test_its_tab_follows_month(self, client):
+        tabs = re.findall(r'class="toggle dimension [^"]*" data-dimension="(\w+)"', client.get("/").text)
+        assert tabs[tabs.index("month") + 1] == "year"
+
+
+class TestChosenSpan:
+    """The days selected on the chart, which replace the range toggle."""
+
+    def _day(self, days_ago: int) -> date:
+        return NOW.date() - timedelta(days=days_ago)
+
+    def _span(self, app, first, last):
+        return dashboard.chosen_span(app.state.db.connect(), str(first), str(last), NOW)
+
+    def _build(self, app, first, last, **over):
+        return dashboard.build(app.state.db.connect(), 90, NOW,
+                               span=(self._day(first), self._day(last)), **over)
+
+    def test_every_part_of_the_page_covers_those_days_alone(self, app):
+        view = self._build(app, 3, 2)
+        assert view.chart_days == [str(self._day(3)), str(self._day(2))]
+        assert (view.start, view.end) == (str(self._day(3)), str(self._day(2)))
+        assert {row["key"] for row in view.breakdowns["day"]} == set(view.chart_days)
+        assert {row.account for row in view.accounts} == {"work@example.net", "home@example.net"}
+        assert view.total_cost < _view(app, 90).total_cost
+        for rows in view.breakdowns.values():
+            assert sum(row["cost"] for row in rows) == pytest.approx(view.total_cost)
+
+    def test_one_day_totals_what_its_own_page_does(self, app):
+        day = dashboard.build(app.state.db.connect(), 90, NOW,
+                              dashboard.Scope("day", str(self._day(3))))
+        assert self._build(app, 3, 3).total_cost == pytest.approx(day.total_cost)
+        assert day.total_cost > 0
+
+    def test_an_entity_page_takes_it_and_a_period_page_does_not(self, app):
+        scoped = self._build(app, 3, 3, scope=dashboard.Scope("project", "projB"))
+        assert scoped.chosen
+        assert [row["key"] for row in scoped.breakdowns["day"]] == [str(self._day(3))]
+        month = dashboard.Scope("month", f"{NOW:%Y-%m}")
+        period = self._build(app, 3, 3, scope=month)
+        assert not period.chosen
+        assert period.total_cost == dashboard.build(
+            app.state.db.connect(), 90, NOW, month).total_cost
+
+    def test_a_reversed_pair_is_put_in_order(self, app):
+        assert self._span(app, self._day(2), self._day(5)) == (self._day(5), self._day(2))
+
+    def test_it_is_cut_to_the_days_with_possible_records(self, app):
+        assert self._span(app, "0001-01-01", "9999-12-31") == (self._day(60), self._day(0))
+
+    @pytest.mark.parametrize(("first", "last"), [
+        ("", ""), ("2026-07-01", ""), ("nope", "2026-07-01"), ("2026-02-30", "2026-03-01"),
+        ("1999-01-01", "1999-02-01"),
+    ])
+    def test_a_pair_that_selects_nothing_is_no_selection(self, app, first, last):
+        assert self._span(app, first, last) is None
+
+    def test_views_are_held_apart_in_the_bounded_cache(self, app):
+        whole = dashboard.cached_build(app.state.db, 90, NOW)
+        held = len(dashboard._CACHE)
+        span = (self._day(3), self._day(2))
+        view = dashboard.cached_build(app.state.db, 90, NOW, span=span)
+        assert view is not whole
+        assert dashboard.cached_build(app.state.db, 90, NOW, span=span) is view
+        assert len(dashboard._CACHE) == held
+
+    def test_the_links_keep_it_and_clear_drops_it(self, client):
+        query = f"from={self._day(3)}&to={self._day(2)}"
+        body = client.get(f"/?days=30&{query}").text
+        assert 'aria-current="true"\n       href="/?days=30&by' not in body
+        clear = re.search(r'class="toggle clear" href="([^"]*)"', body)
+        assert clear
+        assert "from=" not in clear[1]
+        links = re.findall(r'href="(/(?:account|project|model)/[^"]*)"', body)
+        assert links
+        assert all(link.replace("&amp;", "&").endswith(query) for link in links)
+        page = client.get(links[0].replace("&amp;", "&")).text
+        assert 'class="toggle clear"' in page
+
+    def test_a_bad_pair_draws_the_range(self, client):
+        resp = client.get("/?days=30&from=nope&to=2026-13-01")
+        assert resp.status_code == 200
+        assert 'class="toggle clear"' not in resp.text
