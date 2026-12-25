@@ -17,7 +17,7 @@ from __future__ import annotations
 
 import bisect
 from dataclasses import dataclass
-from itertools import zip_longest
+from itertools import pairwise
 from typing import TYPE_CHECKING
 
 from ccreport import pricing
@@ -117,10 +117,16 @@ REBASE_DROP_PP = 5.0
 
 # What a quota that was reset early reads: under half a point, so 0% as shown.
 # Anthropic now and then clears a running week for everyone, and the reset time
-# stays where it was. In 3833 stored readings every fall to this was a quota that
-# started again: three resets and one plan change. The falls to 1% or more, 130 or
-# so, were an idle session drawing an old reading.
+# stays where it was.
 RESET_READING_PP = 0.5
+
+# How a reset shows where nobody was working and the first reading is past 0%: the
+# readings climb from there a little at a time, where an idle session's old reading
+# jumps back to the real level. On 3833 stored readings the two rules together find
+# all five quotas that started again, four resets and a plan change, and nothing
+# else. Asking only for a level that stays low for an hour cut two old readings.
+RESET_CLIMB_READINGS = 3
+RESET_CLIMB_STEP_PP = 3.0
 
 # How far a recorded plan change may sit from the fall it explains. A change is
 # dated by the render that read the new config, or by the receipt date someone
@@ -383,12 +389,12 @@ def observed_rebase(samples: Sequence[dict], changes: Sequence[float]) -> float 
     """
     found: float | None = None
     prev: dict | None = None
-    for s, following in zip_longest(samples, samples[1:]):
+    for at, s in enumerate(samples):
         if prev is not None and prev["used_pct"] - s["used_pct"] > REBASE_DROP_PP:
             change = _change_for(changes, prev["ts"], s["ts"])
             if change is not None:
                 found = change
-            elif _reset_early(prev, s, following):
+            elif _reset_early(samples, at):
                 found = s["ts"]
         prev = s
     return found
@@ -423,30 +429,38 @@ def rebase_cuts(
     can enumerate the result without checking for the ordinary window.
     """
     cuts: list[tuple[float | None, list[dict]]] = [(None, [])]
-    for s, following in zip_longest(samples, samples[1:]):
+    for at, s in enumerate(samples):
         prev = cuts[-1][1][-1] if cuts[-1][1] else None
         change = (
             _change_for(changes, prev["ts"], s["ts"])
             if prev is not None and prev["used_pct"] - s["used_pct"] > REBASE_DROP_PP
             else None
         )
-        if change is not None or _reset_early(prev, s, following):
+        if change is not None or _reset_early(samples, at):
             cuts.append((change, []))
         cuts[-1][1].append(s)
     return cuts
 
 
-def _reset_early(prev: dict | None, s: dict, following: dict | None) -> bool:
-    """Whether *s* is the first reading of a quota cleared before its reset time.
+def _reset_early(samples: Sequence[dict], at: int) -> bool:
+    """Whether samples[at] is the first reading of a quota cleared before its reset time.
 
-    A fall to 0% that the next reading confirms by staying under the old level.
-    The confirmation costs one reading of delay, and keeps a machine that last
-    looked when the window was empty from splitting it.
+    A fall that the readings after it confirm. To 0%, one reading that stays under
+    the old level is enough; from higher up, RESET_CLIMB_READINGS have to climb
+    without a jump. So a reset shows one or two readings late, and a machine that
+    last looked when the window was new does not split it.
     """
-    if prev is None or following is None or s["used_pct"] >= RESET_READING_PP:
+    if at == 0:
         return False
-    return (prev["used_pct"] - s["used_pct"] > REBASE_DROP_PP
-            and prev["used_pct"] - following["used_pct"] > REBASE_DROP_PP)
+    old = samples[at - 1]["used_pct"]
+    after = [s["used_pct"] for s in samples[at:at + RESET_CLIMB_READINGS]]
+    if len(after) < 2 or old - after[0] <= REBASE_DROP_PP:
+        return False
+    if after[0] < RESET_READING_PP and old - after[1] > REBASE_DROP_PP:
+        return True
+    return (len(after) == RESET_CLIMB_READINGS
+            and old - after[-1] > REBASE_DROP_PP
+            and all(0 < b - a <= RESET_CLIMB_STEP_PP for a, b in pairwise(after)))
 
 
 def instance_order(inst: WindowInstance) -> tuple[int, str, float, str, int]:

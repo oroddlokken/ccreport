@@ -363,8 +363,9 @@ Detailed calculations: `docs/calculation-reference.md`. Read on demand.
   fields, which are what a keyboard and a page without scripting have
 - A rate-limit window is split in two where its quota started again under one
   reset time: a fall a declared plan change explains, or an early reset, which is
-  a fall to 0% that the next reading confirms (`windows._reset_early`). A fall to
-  1% or more is an idle session drawing an old reading. The status line's pace,
+  a fall that the readings after it confirm: one more low one after 0%, or a climb
+  in small steps from higher up (`windows._reset_early`). An idle session's old
+  reading falls as far but jumps back. The status line's pace,
   `ccu`'s and the week cost start there too, through `pricing.quota_rebase_epoch`,
   which asks only the samples of the running window: a rollover is a fall to 0%
 - "Tokens by kind" is the one chart that does not start at zero. It has a log

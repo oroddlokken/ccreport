@@ -303,7 +303,7 @@ answers with the instant it restarted, or None where it did not. It reads the
 date typed into the timeline while the week is running dates a plan the
 readings already counted, and moving the bound onto it prices the week from
 that afternoon. An early reset needs no log entry and is dated by the first
-reading at 0%. Only samples that share this window's `resets_at` are asked,
+low reading. Only samples that share this window's `resets_at` are asked,
 because a rollover is a fall to 0% too.
 
 Two readers cut on it: `_parse_window_starts` moves
@@ -1602,12 +1602,20 @@ one closest to the fall, preferring the later where two tie.
 
 An **early reset** is cut without a plan change. Anthropic now and then clears a
 running week for everyone and leaves `resets_at` where it was. `_reset_early()`
-wants a fall of more than `REBASE_DROP_PP` to under `RESET_READING_PP` (0.5, so
-0% as shown), and a next reading that is still more than `REBASE_DROP_PP` under
-the old level. In 3833 stored readings the four such falls were three resets and a
-plan change, while the falls to 1% or more were an idle session drawing an old reading and
-recovered within the hour. The cut is one reading late. `observed_rebase()` has the same
-rule and answers with the instant of that first 0% reading.
+wants a fall of more than `REBASE_DROP_PP` and readings after it that confirm it:
+
+- to under `RESET_READING_PP` (0.5, so 0% as shown), one reading that is still more
+  than `REBASE_DROP_PP` under the old level;
+- to more than that, where nobody was working at the reset, `RESET_CLIMB_READINGS`
+  (3) in a row that each rise by at most `RESET_CLIMB_STEP_PP` (3.0) and stay that
+  far under the old level.
+
+An idle session drawing an old reading falls as far, but jumps back instead of
+climbing. On 3833 stored readings the two together find all five quotas that
+started again and nothing else. The cut is one or two readings late.
+`observed_rebase()` has the same rule and answers with the instant of the first
+low reading. A machine sees its own readings alone, so one that missed the climb
+can still disagree with the server, which has every machine's.
 
 The table daggers the Reset of a stretch a rebase opened and dates the split in
 a caption, so two rows under one reset time read as what they are. `--json`

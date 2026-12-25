@@ -2655,6 +2655,22 @@ class TestRebasedWindows:
         _seed_samples("week", _W1_RESET, _W1_START, [25.0, 26.0, 0.0])
         assert len(_instances()) == 1
 
+    def test_a_reset_nobody_saw_at_zero_is_cut_at_the_climb(self):
+        """2026-10-04: 33% on Friday, 6% on Sunday and a point at a time from there."""
+        _seed_samples("week", _W1_RESET, _W1_START, [32.0, 33.0, 6.0, 7.0, 8.0, 9.0])
+        opened, live = _instances()
+        assert (opened.peak, live.opening_pct, live.peak) == (33.0, 6.0, 9.0)
+
+    @pytest.mark.parametrize("readings", [
+        [5.0, 13.0, 4.0, 5.0, 4.0, 13.0], [6.0, 7.0, 1.0, 7.0, 1.0, 7.0],
+        [40.0, 43.0, 33.0], [68.0, 69.0, 18.0, 69.0, 70.0], [20.0, 23.0, 13.0, 27.0, 28.0],
+        [11.0, 13.0, 7.0, 7.0, 13.0],
+    ])
+    def test_an_idle_sessions_old_readings_do_not_cut(self, readings):
+        """Patterns off the stored history: each falls far, and none climbs from there."""
+        _seed_samples("week", _W1_RESET, _W1_START, readings)
+        assert len(_instances()) == 1
+
     def test_a_small_fall_to_zero_is_a_rounding_step(self):
         _seed_samples("week", _W1_RESET, _W1_START, [2.0, 3.0, 0.0, 1.0])
         assert len(_instances()) == 1
@@ -2733,6 +2749,12 @@ class TestObservedRebase:
         from ccreport.windows import observed_rebase
 
         assert observed_rebase(self._samples([10.0, 20.0, 2.0, 3.0]), ()) is None
+
+    def test_a_climb_from_a_low_reading_answers_the_first_of_it(self):
+        from ccreport.windows import observed_rebase
+
+        samples = self._samples([10.0, 33.0, 6.0, 7.0, 8.0])
+        assert observed_rebase(samples, ()) == samples[2]["ts"]
 
     def test_an_early_reset_answers_its_first_reading(self):
         """No log has it, so the reading that shows it is what dates it."""
