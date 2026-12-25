@@ -67,6 +67,7 @@ def _when(ts: float | None) -> str:
 
 
 templates.env.filters["when"] = _when
+templates.env.filters["week"] = dashboard.week_label
 templates.env.globals["asset"] = _asset  # ty: ignore[invalid-assignment]
 templates.env.globals["periods"] = dashboard.PERIODS  # ty: ignore[invalid-assignment]
 

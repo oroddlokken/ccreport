@@ -1577,3 +1577,33 @@ class TestTitles:
             ("/project/<x>", "&lt;x&gt;"),
         ):
             assert f"<title>{title} · ccreport</title>" in client.get(path).text, path
+
+
+class TestWeekLabel:
+    @pytest.mark.parametrize(("key", "label"), [
+        ("2026-12-21", "2026-12-21 – 12-27"), ("2026-11-30", "2026-11-30 – 12-06"),
+        ("2026-12-28", "2026-12-28 – 2027-01-03"),
+    ])
+    def test_it_has_the_first_and_last_day(self, key, label):
+        assert dashboard.week_label(key) == label
+
+    def test_rows_and_links_show_it_and_keep_the_url(self, client):
+        monday = dashboard.week_key(f"{NOW - timedelta(days=2):%Y-%m-%d}")
+        label = dashboard.week_label(monday)
+        assert re.search(rf'href="/week/{monday}[^"]*">{label}</a>', client.get("/?by=week").text)
+        day = f"{NOW - timedelta(days=2):%Y-%m-%d}"
+        assert re.search(rf'href="/week/{monday}[^"]*">{label}</a>', client.get(f"/day/{day}").text)
+        assert f"‹ {dashboard.week_label('2019-02-25')}</a>" in client.get("/week/2019-03-04").text
+
+
+class TestPlanColumnsOnParts:
+    def test_a_page_about_one_part_has_none(self, app, client):
+        """The tile there makes the comparison, and says it is a part."""
+        TestPlanTile()._declare(app)
+        machine = "Laptop"
+        for path in ("/project/projA", "/model/claude-haiku-4-5", "/tool/claude", f"/machine/{machine}"):
+            body = client.get(path).text
+            assert ">Plan</th>" not in body, path
+            assert "Value vs plan" in body, path
+        assert ">Plan</th>" in client.get("/account/work@example.net").text
+        assert ">Plan</th>" in client.get("/?by=month").text

@@ -49,13 +49,13 @@
     </thead>
     <tbody>
       {% for group in view.groups %}
-      <tr>
+      <tr class="total">
         <td><a href="/model/{{ group.total.model | urlencode }}">{{ group.total.model }}</a></td>
         <td class="dim">{% if group.machines %}all{% endif %}</td>
         {{ cells(group.total) }}
       </tr>
       {% for row in group.machines %}
-      <tr>
+      <tr class="part">
         <td></td>
         <td>{{ row.machine }}</td>
         {{ cells(row) }}

@@ -539,3 +539,19 @@ class TestTheWindowsCharts:
                                    "me@example.net", now=NOW)
         assert {chart.until for chart in view.charts} == {limits._stamp(RESET)}
         assert view.charts[0].axis[-1] < limits._stamp(RESET)
+
+
+class TestThePeakBar:
+    @pytest.mark.parametrize(("pct", "level", "width"), [
+        (49.0, "", 49.0), (50.0, "half", 50.0), (79.0, "half", 79.0), (80.0, "full", 80.0),
+        (100.4, "full", 100),
+    ])
+    def test_it_changes_colour_and_stops_at_the_track(self, tmp_path, pct, level, width):
+        app = create_app(sf.config(tmp_path))
+        client = TestClient(app)
+        client.post("/v1/ingest", headers=sf.auth(sf.mint_for(app, "l", "L")), json=sf.sample_batch([
+            sf.sample(ts=_ts(2.0), used_pct=1.0, resets_at=RESET),
+            sf.sample(ts=_ts(1.0), used_pct=pct, resets_at=RESET)]))
+        body = client.get("/limits").text
+        assert f'data-int="{pct}"' in body
+        assert f'<span class="meter {level}"><span style="width: {width}%">' in body

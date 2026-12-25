@@ -1,14 +1,16 @@
 {# One breakdown table. Included by the dashboard once per dimension and by a
    detail page once per scope, so the columns cannot drift between the two.
-   Takes: name (the dimension), rows, days, and span_query from the page:
+   A page about one part of the spending has neither; see view.planned.
+
+   Takes: view, name (the dimension), rows, days, and span_query from the page:
    the selected dates, which a link to a period does not need.
 
    The month and year tables have two columns the others cannot: what the plan
    cost, and what the period was worth against it. A model or a project has no
    subscription behind it, and a day or a week is shorter than the thing a plan
    is billed by. #}
-{% set planned = name in ("month", "year") %}
-<table class="breakdown">
+{% set planned = view.planned and name in ("month", "year") %}
+<table class="breakdown {% if name in periods %}dated{% endif %}">
   <thead>
     <tr>
       <th scope="col">{{ name }}</th><th scope="col" class="num">Cost</th>
@@ -20,8 +22,8 @@
   <tbody>
     {% for row in rows %}
     <tr>
-      <td><a href="/{{ name }}/{{ row.key | urlencode }}?days={{ days }}{{ span_query if name not in periods }}">{{ row.key }}</a>
-        {%- if row.covered is defined %} <span class="dim">{{ row.covered }} of {{ row.length }} days</span>{% endif %}</td>
+      <td><a href="/{{ name }}/{{ row.key | urlencode }}?days={{ days }}{{ span_query if name not in periods }}">{{ row.key | week if name == "week" else row.key }}
+        {%- if row.covered is defined %} <span class="dim">{{ row.covered }} of {{ row.length }} days</span>{% endif %}</a></td>
       <td class="num" data-usd="{{ row.cost }}">{{ "${:,.2f}".format(row.cost) }}</td>
       {% if planned %}
       <td class="num" {% if row.plan_usd is defined %}data-usd="{{ row.plan_usd }}"{% endif %}>
