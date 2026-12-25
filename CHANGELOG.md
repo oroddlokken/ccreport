@@ -19,6 +19,8 @@
 - **Detail charts:** four are in two rows of two, "Tokens by kind" has a log scale, and a limit window's fill chart goes to 100% and to the reset.
 - **Machines, Accounts and Projects are tabs under Settings.**
 - **Amounts are in English format in every browser.** Dates still follow the browser.
+- **Limits shows each window's peak as a bar beside the number**, amber from 50% and red from 80%.
+- **Weeks are written as their first and last day**, and model totals stand out on the Speed page.
 
 ### Fixed
 
@@ -27,6 +29,8 @@
 - **"Value vs plan" no longer shows more kroner saved than the total**, and a month or year that is only partly on the page is compared with the plan for those days.
 - **Charts on the server's detail pages start at zero**, their first and last bars are whole, an account keeps its colour, and "Other" is grey.
 - **The server's pages no longer scroll sideways on a phone.**
+- **Project, model, tool and machine pages no longer compare one part of the spending with the whole plan** in their month and year tables.
+- **Table rows are easier to tap on a phone**, and dates stay on one line.
 - **A project, model, account, machine or tool that doesn't exist gives a "not found" page** instead of one that shows $0.00.
 - **Every server page has its own browser title**, and names can be edited on a phone without scrolling sideways.
 - **The server's day page shows work in the right hours on days the clocks change.** After the change, everything on the page was one hour off.
