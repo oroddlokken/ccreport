@@ -985,7 +985,7 @@ def _capture_account(memo: dict | None = None, now: float | None = None) -> None
 
 
 def _last_tier_change(week_reset: str = "") -> float | None:
-    """When a plan change rebased the quota *week_reset* names, None where none did.
+    """When a plan change or an early reset restarted *week_reset*'s quota, or None.
 
     A rebase restarts every percentage under it without moving a reset time, so
     this is the instant the readings on screen started counting from. Read on
@@ -1669,7 +1669,7 @@ def _compact_dh(seconds: float) -> str:
 
 
 def _rebase_epoch(usage: dict) -> float | None:
-    """The tier change a slow render read, as an epoch.
+    """The quota restart a slow render read, as an epoch.
 
     Carried in the usage dict rather than read here: _weekly_pace runs on every
     frame and the account log is a database the fast path may not open.
@@ -1697,8 +1697,8 @@ def _weekly_pace(
     differ the window reads "7d@5d", so the segment names both rather than
     labelling a paced delta with the calendar window.
 
-    rebased_at is when a plan change restarted the quota, which it does without
-    moving the reset time. The reading then counts from there and has the rest
+    rebased_at is when a plan change or an early reset restarted the quota, which
+    neither does by moving the reset time. The reading then counts from there and has the rest
     of the window to fill, so the span becomes reset minus the rebase and the
     label carries the dagger `ccreport limits` marks such a row with. Pacing a
     fresh plan's four hours against the old plan's five days reports a session

@@ -3102,6 +3102,32 @@ class TestWeekWindowStartAcrossAPlanChange:
         )
         assert pricing.quota_rebase_epoch(self.NOW - 5 * 86400, self.NOW) is None
 
+    def _readings(self, *readings):
+        """(hours ago, percent, reset epoch) as stored week samples."""
+        from ccreport import cache_db
+
+        for ago, pct, resets in readings:
+            cache_db.record_rate_limit_snapshots(
+                [cache_db.RateLimitSample("week", pct, resets, None, "stdin")], now=self.NOW - ago * 3600,
+            )
+
+    def test_an_early_reset_moves_the_bound_without_a_plan_change(self, monkeypatch):
+        from ccreport import pricing
+
+        resets = self.NOW + 2 * 86400
+        self._readings((9, 26.0, resets), (4, 0.0, resets), (3, 3.0, resets), (1, 8.0, resets))
+        monkeypatch.setattr(pricing, "_local_tz", lambda: UTC)
+        _, week_start = pricing._parse_window_starts(None, self._reset_iso())
+        assert week_start.timestamp() == pytest.approx(self.NOW - 4 * 3600, abs=2)
+
+    def test_a_rollover_is_not_an_early_reset(self):
+        """An idle session can draw last week's 55% after this week opened."""
+        from ccreport import pricing
+
+        opened = self.NOW - 5 * 3600
+        self._readings((4.5, 55.0, opened), (4, 0.0, opened + 7 * 86400), (3, 1.0, opened + 7 * 86400))
+        assert pricing.quota_rebase_epoch(opened, self.NOW) is None
+
     def test_the_rebase_lookup_needs_a_window_to_search(self):
         from ccreport import pricing
 

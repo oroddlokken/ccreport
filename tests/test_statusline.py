@@ -569,7 +569,7 @@ class TestPaceAcrossAPlanChange:
         assert "71% expected" in plain
         assert "into 7-day window" in plain
         assert "11% expected" in cut
-        assert "into window since the plan changed" in cut
+        assert "into window since the quota restarted" in cut
 
     def test_a_reading_older_than_the_rebase_gets_no_pace_line(self):
         """ccu prices a cached percentage; one read before the rebase counts the old quota."""
@@ -588,7 +588,7 @@ class TestPaceAcrossAPlanChange:
             ccu.pace_line(11, reset, self.NOW, rebased_at=self.REBASE, read_at=self.NOW),
         )
         assert stale == ""
-        assert "into window since the plan changed" in fresh
+        assert "into window since the quota restarted" in fresh
 
 
 class TestScopedWeekCost:

@@ -2014,16 +2014,17 @@ def window_start_epoch(
 
 
 def quota_rebase_epoch(window_start: float | None, now: float) -> float | None:
-    """When a plan change restarted the quota that opened at *window_start*.
+    """When the week quota that opened at *window_start* started again.
 
     A change of rate-limit tier rebases the percentage without moving the reset
-    time, so from that instant the reading counts a different allowance. None
-    where the stored week samples show no such restart, which is every window
-    that ran on one plan and every change the readings never followed.
+    time, and so does Anthropic clearing a running week, so from that instant
+    the reading counts another allowance. None where the stored week samples
+    show no such restart, a plan change the readings never followed included.
 
-    The change log dates a plan; only a fall in the samples says a quota went
-    with it. windows.observed_rebase wants both halves, and this asks it for
-    them, so the cut here and the one `ccreport limits` draws are one rule.
+    windows.observed_rebase has the rule, so the cut here and the one `ccreport
+    limits` draws are one. Only this window's own samples are asked: at a
+    rollover the last reading of the old week and the first of the new one are a
+    fall to 0% too.
 
     This opens the cache, so a caller on the status line's render path takes the
     instant from its fetch rather than calling here per frame.
@@ -2032,14 +2033,13 @@ def quota_rebase_epoch(window_start: float | None, now: float) -> float | None:
         return None
     from ccreport.accounts import AccountTimeline
     from ccreport.cache_db import load_account_events, load_rate_limit_snapshots
-    from ccreport.windows import observed_rebase
+    from ccreport.windows import observed_rebase, rl_window_key
 
     changes = AccountTimeline(load_account_events()).tier_changes()
-    if not changes:
-        return None
+    resets_at = rl_window_key(window_start + WEEK_WINDOW_S)
     week = [
         s for s in load_rate_limit_snapshots(since=window_start)
-        if s["window"] == "week" and s["ts"] <= now
+        if s["window"] == "week" and s["ts"] <= now and rl_window_key(s["resets_at"]) == resets_at
     ]
     return observed_rebase(week, changes)
 
@@ -2054,7 +2054,7 @@ def _parse_window_starts(
     session_window_start is None if the reset time is unavailable.
     week_window_start falls back to Monday 00:00 local time.
 
-    A plan change inside the week window moves its start to the change: the
+    A plan change or an early reset inside the week window moves its start there: the
     percentage restarted there, so the dollars beside it have to value the same
     span. That also moves week_key, which re-scans the per-file cost entries
     the previous bound had cached.

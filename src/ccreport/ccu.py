@@ -211,7 +211,7 @@ def bar(pct: float) -> str:
 
 
 def week_rebase(reset_iso: str, now: float) -> float | None:
-    """When a plan change restarted this week's quota, None where none did.
+    """When a plan change or an early reset restarted this week's quota, or None.
 
     Best-effort around the cache read: a database this dashboard cannot open
     costs the pace line its cut, never the run. The status line reads the same
@@ -233,7 +233,7 @@ def pace_line(
     the window actually runs: a pace of 5 means the whole quota is meant to be
     gone by Friday, so the bar it is measured against rises faster than time.
 
-    rebased_at is when a plan change restarted the quota under an unchanged
+    rebased_at is when the quota was restarted under an unchanged
     reset time. The window then runs from there to the reset, and the line says
     so, because the percentage beside it is counting that span and not the
     seven days. The status line's _weekly_pace cuts the same window the same
@@ -255,7 +255,7 @@ def pace_line(
         if read_at is not None and read_at < rebased_at:
             return ""
         week_start, span = rebased_at, reset_epoch - rebased_at
-        label = "window since the plan changed"
+        label = "window since the quota restarted"
     elapsed = now - week_start
     if elapsed <= 0 or elapsed > span:
         return ""

@@ -369,10 +369,11 @@ def _change_for(changes: Sequence[float], before: float, after: float) -> float 
 def observed_rebase(samples: Sequence[dict], changes: Sequence[float]) -> float | None:
     """Where *samples* last show the quota rebased, None where they show no rebase.
 
-    rebase_cuts' rule asked of one window rather than of a report: a fall
-    past REBASE_DROP_PP with a recorded plan change beside it. What comes back
+    rebase_cuts' rule asked of one window rather than of a report. For a fall
+    past REBASE_DROP_PP with a recorded plan change beside it, what comes back
     is the change and not the falling sample, because the new allowance counts
-    from there and the reset time it runs to did not move.
+    from there and the reset time it runs to did not move. An early reset is in
+    no log, so it is dated by the first reading that shows it.
 
     A change on its own is not a rebase. A receipt date typed into the timeline
     while the week is running dates a plan the readings already counted, and
@@ -382,11 +383,13 @@ def observed_rebase(samples: Sequence[dict], changes: Sequence[float]) -> float 
     """
     found: float | None = None
     prev: dict | None = None
-    for s in samples:
+    for s, following in zip_longest(samples, samples[1:]):
         if prev is not None and prev["used_pct"] - s["used_pct"] > REBASE_DROP_PP:
             change = _change_for(changes, prev["ts"], s["ts"])
             if change is not None:
                 found = change
+            elif _reset_early(prev, s, following):
+                found = s["ts"]
         prev = s
     return found
 
