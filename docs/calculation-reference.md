@@ -1596,9 +1596,16 @@ instant the quota was rebased — and §9.7's own defect list aside, the falling
 sample can precede the capture within one render. An hour is wide enough that
 two changes can both sit in range of one fall, which a /login writing a
 transitional tier seconds before the real one produces; `_change_for` takes the
-one closest to the fall, preferring the later where two tie. An account with no recorded
-plan history has no changes and is never cut, which is what there is no
-evidence for rather than a guess at it.
+one closest to the fall, preferring the later where two tie.
+
+An **early reset** is cut without a plan change. Anthropic now and then clears a
+running week for everyone and leaves `resets_at` where it was. `_reset_early()`
+wants a fall of more than `REBASE_DROP_PP` to under `RESET_READING_PP` (0.5, so
+0% as shown), and a next reading that is still more than `REBASE_DROP_PP` under
+the old level. In 3833 stored readings the four such falls were three resets and a
+plan change, while the falls to 1% or more were an idle session drawing an old reading and
+recovered within the hour. The cut is one reading late, and it does not move §4's
+week bound: `observed_rebase()` still answers with plan changes alone.
 
 The table daggers the Reset of a stretch a rebase opened and dates the split in
 a caption, so two rows under one reset time read as what they are. `--json`

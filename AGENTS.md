@@ -359,6 +359,16 @@ Detailed calculations: `docs/calculation-reference.md`. Read on demand.
 - The same from/to come from a sideways finger drag (`selectByTouch` in
   dashboard.js, since uPlot listens to the mouse alone) and from the two date
   fields, which are what a keyboard and a page without scripting have
+- A rate-limit window is split in two where its quota started again under one
+  reset time: a fall a declared plan change explains, or an early reset, which is
+  a fall to 0% that the next reading confirms (`windows._reset_early`). A fall to
+  1% or more is an idle session drawing an old reading. The week bound the status
+  line and `ccu` pace against still moves for plan changes alone
+- "Tokens by kind" is the one chart that does not start at zero. It has a log
+  scale, because cache reads are about fifty times the other kinds
+- Amounts are English on every server page and in every browser, as the CLI
+  prints them; only dates follow the browser. Nothing in JS may format an amount
+  with `CCREPORT_LOCALE`
 - A name nothing stored answers to is a 404 with a page of its own.
   `dashboard.is_known` reads the whole history to say so, and only for a page
   that came out empty: a name that is idle in the range, hidden by the

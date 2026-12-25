@@ -57,6 +57,18 @@ stays active until revoked.</p>
   <button type="submit">Mint</button>
 </form>
 
+<section>
+  <h2>Retire this machine</h2>
+  {% if tokens | rejectattr("revoked_at") | list %}
+  <p class="hint">Revokes every active token, so it stops pushing. Its records stay in every page.</p>
+  <form method="post" action="/settings/machines/{{ machine_id | urlencode }}/retire">
+    <button type="submit" class="ghost">Stop it pushing</button>
+  </form>
+  {% else %}
+  <p class="hint">It has no active token, so it cannot push. Its records stay in every page.</p>
+  {% endif %}
+</section>
+
 <section class="danger-zone">
   <h2>Delete this machine</h2>
   <p class="hint">This deletes the <span data-int="{{ records }}">{{ "{:,}".format(records) }}</span> records and the tokens for this

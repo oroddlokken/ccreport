@@ -204,12 +204,12 @@ class TestARebasedWindow:
         assert rows[0].spend.usd == 0.0
         assert rows[1].spend.usd == pytest.approx(0.0675)
 
-    def test_an_account_with_no_declared_plan_history_is_never_cut(self, app):
-        """The same fall, undeclared: six of eight cuts on the real corpus were this."""
+    def _undeclared(self, app, floor):
+        """The fixture's readings with no plan history, falling to *floor*."""
         client = TestClient(app)
         for machine, label, pcts in (
             ("laptop-1", "Laptop", [(8.0, 10.0), (6.0, 13.0), (4.0, 14.0),
-                                    (3.0, 0.0), (1.5, 5.0)]),
+                                    (3.0, floor), (1.5, 5.0)]),
             ("desk-1", "Desk", [(7.0, 11.0), (5.0, 12.0)]),
         ):
             token = sf.mint_for(app, machine, label)
@@ -217,9 +217,19 @@ class TestARebasedWindow:
                 sf.sample(ts=_ts(ago), window="week", used_pct=pct, resets_at=WEEK_RESET)
                 for ago, pct in pcts
             ], label=label))
-        [row] = self._week(app)
+        return self._week(app)
+
+    def test_a_fall_nothing_explains_is_not_cut(self, app):
+        """No plan change and not to 0%: six of eight on the real corpus were this."""
+        [row] = self._undeclared(app, 2.0)
         assert row.instance.peak == 14.0
         assert row.instance.rebased is False
+
+    def test_an_early_reset_is_two_rows_and_the_tile_shows_the_live_one(self, app):
+        rows = self._undeclared(app, 0.0)
+        assert [(r.instance.stretch, r.instance.peak) for r in rows] == [(1, 5.0), (0, 14.0)]
+        view = limits.build(app.state.db.connect(), 30, NOW)
+        assert [t.used_pct for t in view.running if t.label.startswith("Week")] == [5.0]
 
     def test_the_list_marks_the_rebased_row(self, rebased):
         body = TestClient(rebased).get("/limits").text
@@ -520,3 +530,12 @@ class TestRunningNow:
         tile = next(t for t in self._tiles(rebased) if t.label.startswith("Week"))
         assert tile.used_pct == live.instance.peak
         assert live.instance.stretch > 0
+
+
+class TestTheWindowsCharts:
+    def test_every_chart_runs_to_the_reset(self, app):
+        """They share a cursor, so an hour has to be at one place in all of them."""
+        view = limits.build_window(app.state.db.connect(), "session", RESET, None,
+                                   "me@example.net", now=NOW)
+        assert {chart.until for chart in view.charts} == {limits._stamp(RESET)}
+        assert view.charts[0].axis[-1] < limits._stamp(RESET)

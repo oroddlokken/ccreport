@@ -2631,14 +2631,37 @@ class TestRebasedWindows:
 
     def test_a_fall_with_no_plan_change_behind_it_is_not_cut(self):
         """Six of the eight falls this size on the merged corpus were this."""
-        self._seed()
+        _seed_samples("week", _W1_RESET, _W1_START, [4.0, 10.0, 1.0, 2.0, 5.0])
         (inst,) = _instances()
         assert inst.peak == 10.0
         assert len(inst.samples) == 5
 
+    def test_an_early_reset_is_cut_without_a_plan_change(self):
+        """2026-12-25: a week at 26% cleared for everyone, its reset time kept."""
+        _seed_samples("week", _W1_RESET, _W1_START, [25.0, 26.0, 0.0, 1.0, 3.0, 30.0])
+        opened, live = _instances()
+        assert (opened.peak, live.peak, live.opening_pct) == (26.0, 30.0, 0.0)
+        assert live.rebased is True
+        assert live.plan_change_at is None
+        assert live.attributed_at == live.first_ts == _W1_START + 2 * 3600
+
+    def test_an_old_empty_reading_that_recovers_is_not_a_reset(self):
+        """A machine that last looked when the window was new still says 0%."""
+        _seed_samples("week", _W1_RESET, _W1_START, [25.0, 26.0, 0.0, 26.0, 27.0])
+        (inst,) = _instances()
+        assert inst.peak == 27.0
+
+    def test_a_fall_to_zero_waits_for_the_next_reading(self):
+        _seed_samples("week", _W1_RESET, _W1_START, [25.0, 26.0, 0.0])
+        assert len(_instances()) == 1
+
+    def test_a_small_fall_to_zero_is_a_rounding_step(self):
+        _seed_samples("week", _W1_RESET, _W1_START, [2.0, 3.0, 0.0, 1.0])
+        assert len(_instances()) == 1
+
     def test_a_plan_change_far_from_the_fall_does_not_cut_it(self):
         """The tolerance covers a render's lag, not a week of it."""
-        self._seed()
+        _seed_samples("week", _W1_RESET, _W1_START, [4.0, 10.0, 1.0, 2.0, 5.0])
         (inst,) = _instances((_W1_START - 5 * 86400,))
         assert len(inst.samples) == 5
 

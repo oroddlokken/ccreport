@@ -202,6 +202,17 @@ def machine(request: Request, machine_id: str):
     return _machine_page(request, machine_id)
 
 
+@router.post("/settings/machines/{machine_id}/retire")
+def retire_machine(request: Request, machine_id: str):
+    """Revoke all of one machine's active tokens. Its records stay."""
+    conn = request.app.state.db.connect()
+    if db.machine_label(conn, machine_id) is None:
+        raise HTTPException(status_code=404, detail=f"No machine {machine_id}.")
+    db.retire_machine(conn, machine_id, time.time())
+    conn.commit()
+    return RedirectResponse(url=f"/settings/machines/{quote(machine_id)}", status_code=303)
+
+
 @router.post("/settings/machines/{machine_id}/label")
 def rename_machine(request: Request, machine_id: str, label: str = Form("")):
     """Name one machine, or clear the name back to its id.
@@ -465,6 +476,7 @@ def _chart_payload(charts: list[dashboard.Chart]) -> str:
             "title": chart.title,
             "unit": chart.unit,
             "axis": chart.axis,
+            "until": chart.until,
             "traces": [
                 {"label": t.label, "values": t.values, "slot": t.slot, "folded": t.folded}
                 for t in chart.traces

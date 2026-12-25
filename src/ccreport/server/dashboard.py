@@ -302,6 +302,8 @@ class Chart:
     that look alike are not one chart with two scales."""
     axis: list[str]
     traces: list[Trace]
+    until: str | None = None
+    """Where the plot ends if that is after the axis: a running window's reset."""
 
 
 @dataclass
@@ -638,7 +640,7 @@ def _charts(merged: list[reports.MergedRecord], axis: list[str], position_of,
         Chart(key="cost-model", title="Cost by model", unit="usd", axis=axis,
               traces=traced(merged, axis, position_of,
                              lambda item: [(item.record.model, item.record.cost())])),
-        Chart(key="tokens-kind", title="Tokens by kind", unit="tokens", axis=axis,
+        Chart(key="tokens-kind", title="Tokens by kind, log scale", unit="tokens", axis=axis,
               traces=traced(merged, axis, position_of, token_pairs)),
         Chart(key="calls", title="Calls", unit="calls", axis=axis,
               traces=traced(merged, axis, position_of,
