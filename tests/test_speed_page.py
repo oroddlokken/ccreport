@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import random
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -10,6 +11,7 @@ from fastapi.testclient import TestClient
 
 from ccreport.server import db, reports, speed
 from ccreport.server.factory import create_app
+from ccreport.speed import SpeedBucket
 
 NOW = datetime.now(tz=UTC).astimezone()
 MODEL = "claude-sonnet-4-5-20250929"
@@ -97,6 +99,31 @@ class TestBuild:
     def test_a_single_machine_draws_no_row_repeating_the_total(self):
         groups = speed.fold([(MODEL, "m1", 500, 0.0, 5.0)], [], {"m1": "Laptop"})
         assert groups[0].machines == []
+
+    def test_two_machines_with_one_name_are_one_row(self):
+        calls: list[reports.SpeedRow] = [
+            (MODEL, "m1", 500, 0.0, 4.0), (MODEL, "m2", 500, 0.0, 6.0),
+            (MODEL, "m3", 500, 0.0, 20.0), (MODEL, "m2", 500, None, None)]
+        turns = [(MODEL, "m1", 1000), (MODEL, "m2", 3000)]
+        (group,) = speed.fold(calls, turns, {"m1": "Laptop", "m2": "Laptop", "m3": "Desk"})
+        assert (group.total.calls, group.total.requests, group.total.turns) == (4, 3, 2)
+        assert group.total.latency_mid == pytest.approx(6.0)
+        assert [(r.machine, r.calls, r.requests, r.latency_mid, r.turn_mid) for r in group.machines] == [
+            ("Laptop", 3, 2, 5.0, 2.0), ("Desk", 1, 1, 20.0, None)]
+
+    def test_the_rows_are_the_quantiles_of_every_sample(self):
+        """Merging machine by machine gives what one bucket with every call gives."""
+        rng = random.Random(1)
+        calls: list[reports.SpeedRow] = [
+            (MODEL, f"m{rng.randrange(4)}", rng.randrange(600), 0.0, rng.uniform(-1, 60))
+            for _ in range(500)]
+        whole = SpeedBucket()
+        for _model, _machine, output, start, end in calls:
+            whole.add_request(output, start, end)
+        (group,) = speed.fold(calls, [], {"m0": "A", "m1": "A"})
+        assert (group.total.requests, group.total.latency_mid, group.total.latency_p90,
+                group.total.rate_mid) == (
+            whole.requests, whole.latency_mid(), whole.latency_p90(), whole.rate_mid())
 
     def test_a_pseudo_model_has_no_speed(self):
         assert speed.fold([("<synthetic>", "m1", 500, 0.0, 5.0)], [], {}) == []

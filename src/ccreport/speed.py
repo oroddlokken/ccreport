@@ -198,8 +198,11 @@ class SpeedSums:
     def add(self, output_tokens: int, start: float | None, end: float | None) -> None:
         """Count one request in."""
         secs = latency(start, end)
-        if secs is None:
-            return
+        if secs is not None:
+            self.add_timed(output_tokens, secs)
+
+    def add_timed(self, output_tokens: int, secs: float) -> None:
+        """Count one request in whose latency is known."""
         self.timed_n += 1
         self.latency_s += secs
         if output_tokens >= MIN_RATE_OUTPUT_TOKENS:
@@ -240,11 +243,25 @@ class SpeedBucket:
         secs = latency(start, end)
         if secs is None:
             return
-        self.sums.add(output_tokens, start, end)
+        self.sums.add_timed(output_tokens, secs)
         self.latencies.append(secs)
-        rate = output_rate(output_tokens, start, end)
-        if rate is not None:
-            self.rates.append(rate)
+        # output_rate's rule, with the latency that is already at hand.
+        if output_tokens >= MIN_RATE_OUTPUT_TOKENS:
+            self.rates.append(output_tokens / secs)
+
+    def sort(self) -> None:
+        """Order the samples, which makes every quantile after it cheaper."""
+        self.latencies.sort()
+        self.rates.sort()
+        self.turns_ms.sort()
+
+    def merge(self, other: SpeedBucket) -> None:
+        """Add everything *other* has."""
+        self.latencies += other.latencies
+        self.rates += other.rates
+        self.turns_ms += other.turns_ms
+        self.sums.merge(other.sums)
+        self.archived = self.archived or other.archived
 
     def add_archived(self, sums: SpeedSums) -> None:
         if not sums.timed_n:

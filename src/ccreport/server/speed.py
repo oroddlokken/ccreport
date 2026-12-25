@@ -15,6 +15,7 @@ leaving them out silently.
 
 from __future__ import annotations
 
+from collections import defaultdict
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 
@@ -77,9 +78,14 @@ class _Cell:
         self.bucket = speed.SpeedBucket()
         self.calls = 0
 
+    def merge(self, other: _Cell) -> None:
+        self.calls += other.calls
+        self.bucket.merge(other.bucket)
+
 
 def _row(model: str, machine: str | None, cell: _Cell) -> SpeedRow:
     bucket = cell.bucket
+    bucket.sort()
     return SpeedRow(
         model=model, machine=machine, calls=cell.calls, requests=bucket.requests,
         turns=len(bucket.turns_ms),
@@ -98,37 +104,34 @@ def fold(
     on the machine's label rather than its id, so two machines a person gave
     one name draw one row, the way every other page draws them.
     """
-    cells: dict[tuple[str, str | None], _Cell] = {}
-
-    def both(model: str, machine_id: str) -> tuple[_Cell, _Cell]:
-        label = labels.get(machine_id, machine_id)
-        return (cells.setdefault((model, None), _Cell()),
-                cells.setdefault((model, label), _Cell()))
-
+    # One cell per (model, machine id) first, so that each call is added once. The
+    # few cells are then merged by label and by model.
+    raw: defaultdict[tuple[str, str], _Cell] = defaultdict(_Cell)
     for model, machine_id, output_tokens, start, end in calls:
-        if not speed.timed_model(model):
-            continue
-        for cell in both(model, machine_id):
-            cell.calls += 1
-            cell.bucket.add_request(output_tokens, start, end)
+        cell = raw[model, machine_id]
+        cell.calls += 1
+        cell.bucket.add_request(output_tokens, start, end)
     for model, machine_id, duration_ms in turns:
-        if not speed.timed_model(model):
-            continue
-        for cell in both(model, machine_id):
-            cell.bucket.add_turn(duration_ms)
+        raw[model, machine_id].bucket.add_turn(duration_ms)
+
+    models: defaultdict[str, defaultdict[str, _Cell]] = defaultdict(lambda: defaultdict(_Cell))
+    for (model, machine_id), cell in raw.items():
+        if speed.timed_model(model):
+            cell.bucket.sort()
+            models[model][labels.get(machine_id, machine_id)].merge(cell)
 
     groups = []
-    for (model, machine), cell in cells.items():
-        if machine is not None:
-            continue
-        machines = sorted(
-            (_row(model, name, other) for (other_model, name), other in cells.items()
-             if other_model == model and name is not None),
-            key=lambda row: (-row.calls, row.machine),
-        )
-        groups.append(ModelGroup(
-            total=_row(model, None, cell), machines=machines if len(machines) > 1 else [],
-        ))
+    for model, by_label in models.items():
+        machines = []
+        if len(by_label) > 1:
+            machines = sorted(
+                (_row(model, name, cell) for name, cell in by_label.items()),
+                key=lambda row: (-row.calls, row.machine),
+            )
+        total = _Cell()
+        for cell in by_label.values():
+            total.merge(cell)
+        groups.append(ModelGroup(total=_row(model, None, total), machines=machines))
     groups.sort(key=lambda group: (-group.total.calls, group.total.model))
     return groups
 
