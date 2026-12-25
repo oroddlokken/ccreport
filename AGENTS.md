@@ -224,7 +224,9 @@ Detailed calculations: `docs/calculation-reference.md`. Read on demand.
   set's leftovers cannot see the overlap. Two grains, since neither derives the
   other: per-minute cost buckets bounded to the longest `pricing.ROLLING_WINDOWS`
   span, which the client sums into windows so that list stays out of the
-  protocol, and one row per (machine, day, project) which keeps every day.
+  protocol, and one row per (machine, day, project, model) which keeps every day.
+  A client before protocol 7 gets those rows without the model
+  (`pull.without_model`), because it fails its whole push on a model name.
   `remote_window_costs` and `remote_day_costs` are their own tables and are
   never mixed into the corpus — `scan.py` stays the only writer of
   `ccreport_records`, and a per-machine row is what makes the staleness marker

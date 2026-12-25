@@ -197,8 +197,8 @@ def build(
 ) -> Stats:
     """Fold the records into every card that needs nothing but records.
 
-    *remote* is what `-A` pulled: one row per (machine, day, project), with no
-    model, session or hour. It counts toward every total and is left out of
+    *remote* is what `-A` pulled: one row per (machine, day, project, model),
+    with no session or hour. It counts toward every total and is left out of
     the cards it cannot answer.
 
     *hidden* says which projects fold into OTHER_PROJECTS. Their spend stays in
@@ -241,8 +241,9 @@ def build(
         r.local().hour for r in local if r.count == 1 and r.model != SYNTHETIC)
     n_worked = sum(weekdays.values())
 
+    # A `<...>` name is no model: SYNTHETIC, or a row pulled without its model.
     models = bucket_by(
-        [r for r in local if r.model != SYNTHETIC], lambda r: short_model(r.model), nok)
+        [r for r in records if not r.model.startswith("<")], lambda r: short_model(r.model), nok)
     return Stats(
         output_tokens=sum(b.tokens.output for b in projects.values()),
         total_tokens=sum(b.tokens.total for b in projects.values()),

@@ -3455,7 +3455,7 @@ class TestOpenCodeCache:
         db.commit()
         cache_db.close_connection()
         upgraded = cache_db.get_connection()
-        assert upgraded.execute("PRAGMA user_version").fetchone() == (19,)
+        assert upgraded.execute("PRAGMA user_version").fetchone() == (cache_db.SCHEMA_VERSION,)
         assert upgraded.execute(
             "SELECT mid,source,thread_id,req_start,req_end,provider,reported_cost_usd "
             "FROM ccreport_records ORDER BY id"

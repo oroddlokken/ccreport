@@ -1900,10 +1900,8 @@ def cmd_push(args) -> None:
 
 
 REMOTE_MODEL = "<remote>"
-"""The model a pulled day row carries. It has none: the server folded the hour
-and the model away to answer at day grain. A `<...>` pseudo-model is what every
-report already leaves out of the Models column, and its cost travels stated so
-nothing prices it from tokens."""
+"""The model of a day row that was pulled before protocol 7, which has none. The
+next pull replaces the row with one per model."""
 
 
 class RemoteSpend(NamedTuple):
@@ -1953,7 +1951,7 @@ def _remote_records(
         project = row["project"] or f"{machine}/aggregated"
         rec = UsageRecord(
             message_id="",
-            model=REMOTE_MODEL,
+            model=row["model"] or REMOTE_MODEL,
             tokens=TokenCounts(
                 input=row["input_tokens"], output=row["output_tokens"],
                 cache_create=row["cache_create"], cache_read=row["cache_read"],
@@ -3277,7 +3275,7 @@ def report_wrapped(
         ]),
     )
     if stats.models:
-        card(f"Top models{local_only}", _wrapped_ranking(stats.models))
+        card("Top models", _wrapped_ranking(stats.models))
     if stats.projects:
         card(f"Top projects, of {stats.n_projects}", _wrapped_ranking(stats.projects))
     if stats.busiest:
@@ -3394,6 +3392,9 @@ def cmd_wrapped(args) -> None:
     if args.all and not remote.records:
         console.print("[dim]-A found nothing pulled from other machines. "
                       "`ccreport server pull` fetches it.[/dim]")
+    if any(r.model == REMOTE_MODEL for r in remote.records):
+        console.print("[dim]Top models leaves out spend that was pulled without its model. "
+                      "`ccreport server pull` fetches it again.[/dim]")
     # A misspelled name would leave the project it meant printed above.
     seen = {(r.project or "").lower() for r in [*local, *remote.records]}
     for name in args.exclude:
@@ -3840,7 +3841,7 @@ def _render_local_report(
         render_usage_split(aggregate.model_rows(local, nok), "Models", "Model", nok=nok)
         if merge_all and remote.records:
             console.print(
-                "[dim]Model report shows this machine; pulled totals have no model breakdown.[/dim]"
+                "[dim]The model report shows this machine alone, with -A too.[/dim]"
             )
     elif command == "tool":
         render_usage_split(aggregate.tool_rows(records, nok), "Tools", "Tool", nok=nok)
@@ -3862,7 +3863,7 @@ def _render_local_report(
             render_usage_split(aggregate.model_rows(local, nok), "Models", "Model", nok=nok)
             if merge_all and remote.records:
                 console.print(
-                    "[dim]Model report shows this machine; pulled totals have no model breakdown.[/dim]"
+                    "[dim]The model report shows this machine alone, with -A too.[/dim]"
                 )
             if len({r.source for r in records}) > 1:
                 render_usage_split(aggregate.tool_rows(records, nok), "Tools", "Tool", nok=nok)

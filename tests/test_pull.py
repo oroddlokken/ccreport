@@ -14,7 +14,7 @@ import pytest
 import server_fixture as sf
 from fastapi.testclient import TestClient
 
-from ccreport import cache_db, push, tier_timeline
+from ccreport import cache_db, protocol, push, tier_timeline
 from ccreport import ccreport as ccr
 from ccreport.server import pull
 from ccreport.server.factory import create_app
@@ -27,6 +27,9 @@ instant the pull is answered, so a fixed epoch in the past would come back as
 day rows alone."""
 
 URL = "https://ccr.example.net"
+
+SONNET = "claude-sonnet-4-5-20250929"
+OPUS = "claude-opus-4-5-20251101"
 
 
 @pytest.fixture(autouse=True)
@@ -93,7 +96,7 @@ class TestTheRemainder:
                 }],
             })
         rest = _remainder(app, "laptop-1")
-        assert sum(row[7] for m in rest for row in m.days) == 1
+        assert sum(row[8] for m in rest for row in m.days) == 1
 
     def test_the_reply_names_the_machine_and_its_last_push(self, server):
         [rest] = _remainder(server, "laptop-1")
@@ -136,13 +139,116 @@ def client_cache(tmp_path, monkeypatch):
     cache_db.close_connection()
 
 
-def _reply(app, machine_id: str = "laptop-1") -> dict:
+def _reply(
+    app, machine_id: str = "laptop-1", version: int = protocol.PROTOCOL_VERSION,
+) -> dict:
     """What the ingest endpoint answers a pull-only batch with."""
     token = sf.mint_for(app, machine_id, "Laptop")
     return TestClient(app).post("/v1/ingest", headers=sf.auth(token), json={
-        "label": "Laptop", "files": [], "samples": [], "extra": [],
+        "protocol": version, "label": "Laptop", "files": [], "samples": [], "extra": [],
         "pull": {"account_uuid": "acct-1"},
     }).json()
+
+
+@pytest.fixture
+def two_models(server):
+    """The server fixture, where the desk made two more calls on the same day."""
+    TestClient(server).post(
+        "/v1/ingest", headers=sf.auth(sf.mint_for(server, "desk-1", "Desk")), json={
+            "label": "Desk",
+            "files": [{
+                "path": "/p/desk-2.jsonl", "mtime_ns": 1, "size": 10,
+                "records": [
+                    sf.record(mid="m-s", dk="m-s", ts=TS),
+                    sf.record(mid="m-o", dk="m-o", ts=TS, model=OPUS),
+                ],
+            }],
+        })
+    return server
+
+
+class TestTheModelOfADayRow:
+    def test_the_days_are_grouped_by_model(self, two_models):
+        [rest] = _remainder(two_models, "laptop-1")
+        assert {(row[2], row[8]) for row in rest.days} == {(SONNET, 2), (OPUS, 1)}
+
+    def test_an_older_client_gets_the_same_totals_without_the_model(self, two_models):
+        def days(version):
+            [machine] = _reply(two_models, version=version)["pull"]["machines"]
+            return machine["days"]
+
+        [old] = days(6)
+        new = days(7)
+        assert len(new) == 2
+        assert old[:2] == new[0][:2]
+        for at, value in enumerate(old[2:], start=3):
+            assert value == pytest.approx(sum(row[at] for row in new))
+        # How a protocol 6 client reads a row: everything after the cost is an int.
+        assert [int(v) for v in old[3:]] == old[3:]
+
+    def test_a_pull_stores_one_row_per_model(self, two_models, client_cache):
+        push.store_pull(URL, _reply(two_models), TS)
+        rows = cache_db.load_remote_day_costs("acct-1")
+        assert {(row["model"], row["n"]) for row in rows} == {(SONNET, 2), (OPUS, 1)}
+        spend = ccr._remote_records(None, None, None, None)
+        assert {rec.model for rec in spend.records} == {SONNET, OPUS}
+        assert spend.machines == {"Desk"}
+        totals, _oldest = cache_db.load_remote_window_totals("acct-1")
+        assert totals["all_time"] == pytest.approx(sum(row["cost"] for row in rows))
+        assert totals["seven_day"] == pytest.approx(totals["all_time"])
+
+
+_V19_DAY_DDL = """
+CREATE TABLE remote_day_costs (
+    server_url TEXT NOT NULL, account_uuid TEXT NOT NULL, machine_id TEXT NOT NULL,
+    day TEXT NOT NULL, project TEXT NOT NULL, cost REAL NOT NULL,
+    input_tokens INTEGER NOT NULL, output_tokens INTEGER NOT NULL,
+    cache_create INTEGER NOT NULL, cache_read INTEGER NOT NULL, n INTEGER NOT NULL,
+    pushed_at REAL NOT NULL, fetched_at REAL NOT NULL,
+    PRIMARY KEY (server_url, account_uuid, machine_id, day, project)
+) WITHOUT ROWID
+"""
+
+
+class TestTheMigration:
+    def test_a_v19_table_keeps_its_rows_and_a_pull_fills_in_the_models(
+        self, two_models, client_cache,
+    ):
+        client_cache.execute("DROP TABLE remote_day_costs")
+        client_cache.execute(_V19_DAY_DDL)
+        client_cache.execute(
+            "INSERT INTO remote_day_costs VALUES "
+            "(?, 'acct-1', 'desk-1', '2026-01-15', 'p', 7.5, 1, 2, 3, 4, 5, 6.0, 7.0)", (URL,),
+        )
+        client_cache.execute("DELETE FROM schema_migrations WHERE version = 20")
+        client_cache.execute("PRAGMA user_version = 19")
+        client_cache.commit()
+        cache_db.close_connection()
+
+        conn = cache_db.get_connection()
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == cache_db.SCHEMA_VERSION
+        key = [r[1] for r in conn.execute("PRAGMA table_info(remote_day_costs)") if r[5]]
+        assert key == ["server_url", "account_uuid", "machine_id", "day", "project", "model"]
+        assert conn.execute(
+            "SELECT name FROM sqlite_master WHERE name = 'remote_day_costs_v19'"
+        ).fetchone() is None
+        [row] = cache_db.load_remote_day_costs("acct-1")
+        assert row == {
+            "server_url": URL, "machine_id": "desk-1", "day": "2026-01-15", "project": "p",
+            "model": "", "cost": 7.5, "input_tokens": 1, "output_tokens": 2,
+            "cache_create": 3, "cache_read": 4, "n": 5, "pushed_at": 6.0, "fetched_at": 7.0,
+        }
+        [rec] = ccr._remote_records(None, None, None, None).records
+        assert (rec.model, rec.cost()) == (ccr.REMOTE_MODEL, 7.5)
+
+        push.store_pull(URL, _reply(two_models), TS)
+        assert {r["model"] for r in cache_db.load_remote_day_costs("acct-1")} == {SONNET, OPUS}
+
+    def test_the_step_leaves_a_table_that_has_the_model_alone(self, client_cache):
+        before = client_cache.execute("SELECT sql FROM sqlite_master ORDER BY name").fetchall()
+        cache_db._migrate_remote_day_model(client_cache)
+        assert client_cache.execute(
+            "SELECT sql FROM sqlite_master ORDER BY name").fetchall() == before
 
 
 class TestStoringAPull:
@@ -293,7 +399,8 @@ class TestTheDeclaredTimeline:
         config.write_text(f'[server."{URL}"]\ntoken = "{token}"\nlabel = "Laptop"\n')
         client = TestClient(server)
         monkeypatch.setattr(push, "post_batch", lambda _s, batch: client.post(
-            "/v1/ingest", headers=sf.auth(token), json=batch).json())
+            "/v1/ingest", headers=sf.auth(token),
+            json={**batch, "protocol": protocol.PROTOCOL_VERSION}).json())
         [server_config] = push.load_config(config)
         assert push.pull_from(server_config).declared == 1
         assert len(self._declared()) == 1
@@ -307,7 +414,7 @@ class TestTheMergedReport:
 
     def test_the_pulled_day_reads_back_as_a_record(self, pulled):
         [rec] = ccr._remote_records(None, None, None, None).records
-        assert rec.model == ccr.REMOTE_MODEL
+        assert rec.model == SONNET
         assert rec.account == "me@example.net"
         assert rec.cost() > 0
 
@@ -354,7 +461,8 @@ class TestTheCommands:
 
         def post(_server, batch):
             return client.post(
-                "/v1/ingest", headers=sf.auth(token), json=batch,
+                "/v1/ingest", headers=sf.auth(token),
+                json={**batch, "protocol": protocol.PROTOCOL_VERSION},
             ).json()
 
         monkeypatch.setattr(push, "post_batch", post)

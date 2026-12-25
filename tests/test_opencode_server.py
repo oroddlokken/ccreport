@@ -104,7 +104,7 @@ def test_schema_12_migrates_without_inventing_reported_cost(tmp_path, monkeypatc
     conn = db.connect(path)
     assert conn.execute("PRAGMA user_version").fetchone()[0] == 14
     assert conn.execute("SELECT provider,reported_cost_usd FROM server_records").fetchone() == (None, None)
-    assert protocol.PROTOCOL_VERSION == 6
+    assert protocol.PROTOCOL_VERSION == 7
     conn.close()
 
 

@@ -1114,10 +1114,10 @@ def store_pull(server_url: str, reply: dict, now: float) -> int:
             ))
         all_time = 0.0
         for row in machine.get("days", ()):
-            day, project, cost, *counts = row
+            day, project, model, cost, *counts = row
             all_time += float(cost)
             days.append((
-                machine_id, day, project, float(cost), *(int(v) for v in counts),
+                machine_id, day, project, model, float(cost), *(int(v) for v in counts),
                 pushed_at,
             ))
         windows.append((machine_id, label, "all_time", all_time, pushed_at))

@@ -486,7 +486,8 @@ CREATE TABLE IF NOT EXISTS remote_window_costs (
 
 -- The daily half, at the grain ccreport_archive folds a local day to, so `-A`
 -- merges an archived local day and a pulled remote day through one path.
--- project is '' where the machine that pushed it redacted the name.
+-- project is '' where the machine that pushed it redacted the name, and model is
+-- '' on a row pulled before version 20, until the next pull replaces it.
 --
 -- Every day is kept, with no ageing and no fold to months: `-A` is then exact
 -- over all time, which is the point of the flag. Nothing on a render path opens
@@ -498,6 +499,7 @@ CREATE TABLE IF NOT EXISTS remote_day_costs (
     machine_id    TEXT NOT NULL,
     day           TEXT NOT NULL,
     project       TEXT NOT NULL,
+    model         TEXT NOT NULL,
     cost          REAL NOT NULL,
     input_tokens  INTEGER NOT NULL,
     output_tokens INTEGER NOT NULL,
@@ -506,7 +508,7 @@ CREATE TABLE IF NOT EXISTS remote_day_costs (
     n             INTEGER NOT NULL,
     pushed_at     REAL NOT NULL,
     fetched_at    REAL NOT NULL,
-    PRIMARY KEY (server_url, account_uuid, machine_id, day, project)
+    PRIMARY KEY (server_url, account_uuid, machine_id, day, project, model)
 ) WITHOUT ROWID;
 
 CREATE TABLE IF NOT EXISTS push_state (
@@ -1147,6 +1149,37 @@ def _migrate_fast_and_1h_writes(conn: sqlite3.Connection) -> None:
     conn.execute("DROP TABLE ccreport_archive_v18")
 
 
+# The remote_day_costs columns as they stood at step 19, for the step 20 rebuild
+# to copy. Written out for the reason _V12_RECORD_COLS is.
+_V19_REMOTE_DAY_COLS = (
+    "server_url", "account_uuid", "machine_id", "day", "project", "cost",
+    "input_tokens", "output_tokens", "cache_create", "cache_read", "n",
+    "pushed_at", "fetched_at",
+)
+
+
+def _migrate_remote_day_model(conn: sqlite3.Connection) -> None:
+    """Add the model to remote_day_costs and to its primary key.
+
+    A WITHOUT ROWID table cannot take a key column by ALTER, so it is rebuilt.
+    The rows are copied with model '' rather than dropped: `-A` keeps its totals
+    until a pull replaces them, and no pull succeeds before the server speaks
+    protocol 7.
+    """
+    if "model" in _table_columns(conn, "remote_day_costs"):
+        return
+    conn.execute("ALTER TABLE remote_day_costs RENAME TO remote_day_costs_v19")
+    start = _SCHEMA_SQL.index("CREATE TABLE IF NOT EXISTS remote_day_costs (")
+    end = _SCHEMA_SQL.index(";", start) + 1
+    conn.execute(_SCHEMA_SQL[start:end])
+    cols = ", ".join(_V19_REMOTE_DAY_COLS)
+    conn.execute(
+        f"INSERT INTO remote_day_costs ({cols}, model) "  # noqa: S608
+        f"SELECT {cols}, '' FROM remote_day_costs_v19"
+    )
+    conn.execute("DROP TABLE remote_day_costs_v19")
+
+
 MIGRATION_CHAIN: tuple[migrations.Step, ...] = (
     migrations.Step(12, "ccreport_records_file_id", _migrate_records_file_id),
     migrations.Step(13, "ccreport_archive", _migrate_files_archived),
@@ -1156,6 +1189,7 @@ MIGRATION_CHAIN: tuple[migrations.Step, ...] = (
     migrations.Step(17, "codex_records", _migrate_codex_records),
     migrations.Step(18, "opencode_records", _migrate_opencode_records),
     migrations.Step(19, "fast_and_1h_writes", _migrate_fast_and_1h_writes),
+    migrations.Step(20, "remote_day_costs.model", _migrate_remote_day_model),
 )
 """Every schema change since MIGRATION_BASELINE, in the order they are applied.
 
@@ -4411,7 +4445,7 @@ def write_push_extra_at(server_url: str, when: float) -> None:
 # ---------------------------------------------------------------------------
 
 _REMOTE_DAY_COLS = (
-    "server_url", "account_uuid", "machine_id", "day", "project", "cost",
+    "server_url", "account_uuid", "machine_id", "day", "project", "model", "cost",
     "input_tokens", "output_tokens", "cache_create", "cache_read", "n",
     "pushed_at", "fetched_at",
 )
@@ -4429,9 +4463,9 @@ def save_remote_costs(
     """Replace what *server_url* last said about *account_uuid*'s other machines.
 
     *windows* is (machine_id, label, window, cost, pushed_at) and *days* is the
-    eleven columns after the two keys. Both replace rather than merge, and both
-    delete this (server, account) first: a machine whose rows the server no
-    longer holds — deleted in the web UI, or its records removed — has to stop
+    columns between account_uuid and fetched_at. Both replace rather than merge,
+    and both delete this (server, account) first: a machine whose rows the server
+    no longer holds — deleted in the web UI, or its records removed — has to stop
     contributing, and a merge would leave its last figures adding forever.
 
     One transaction, so a report can never read one grain from this pull and the
@@ -4519,9 +4553,9 @@ def load_remote_day_costs(account_uuid: str) -> list[dict[str, Any]]:
     every day a contributing machine has ever recorded.
     """
     conn = get_connection()
-    cols = ("server_url", "machine_id", "day", "project", "cost", "input_tokens",
-            "output_tokens", "cache_create", "cache_read", "n", "pushed_at",
-            "fetched_at")
+    cols = ("server_url", "machine_id", "day", "project", "model", "cost",
+            "input_tokens", "output_tokens", "cache_create", "cache_read", "n",
+            "pushed_at", "fetched_at")
     return [
         dict(zip(cols, row, strict=True))
         for row in conn.execute(
