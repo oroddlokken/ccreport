@@ -36,9 +36,6 @@ raw-options = { version_scheme = "no-guess-dev" }
 [tool.hatch.build.hooks.vcs]
 version-file = "src/ccreport/_version.py"
 
-[tool.hatch.metadata]
-allow-direct-references = true
-
 [tool.hatch.build.targets.wheel]
 packages = ["src/ccreport"]
 
@@ -67,19 +64,21 @@ include = [
   "/CHANGELOG.md",
 ]
 
-# PEP 735 dependency groups — NOT [project.optional-dependencies]
+# PEP 735 dependency groups — NOT [project.optional-dependencies].
+# A lower bound has the next major as its upper bound, so a new major is installed
+# only after someone raises it.
 [dependency-groups]
 dev = [
-    "ruff>=0.17.6",
-    "vulture>=2.16",
-    "pyright>=1.1.414",
-    "pytest>=9.2.0",
+    "ruff>=0.17.6,<1",
+    "vulture>=2.16,<3",
+    "pyright>=1.1.414,<2",
+    "pytest>=9.2.0,<10",
     "pytest-cov==7.1.0",
     "pytest-xdist[psutil]==3.8.0",
-    "pytest-timeout>=2.4.0",
-    "pytest-testmon>=2.4.1",
-    "watchdog>=6.0.0",
-    "httpx>=0.28.1",
+    "pytest-timeout>=2.4.0,<3",
+    "pytest-testmon>=2.4.1,<3",
+    "watchdog>=6.0.0,<7",
+    "httpx>=0.28.1,<1",
     "ty==1.5.0",
 ]
 
@@ -251,6 +250,7 @@ reportMissingTypeStubs = "none"  # many third-party packages lack type stubs
 reportPrivateUsage = "none"  # tests and the CLI reach into _prefixed helpers
 deprecateTypingAliases = true
 reportUnreachable = true
+reportUnnecessaryTypeIgnoreComment = true
 
 [tool.vulture]
 ignore_decorators = ["@app.route", "@bp.route", "@cli.command"]
@@ -265,9 +265,13 @@ exclude_lines = [
     "if __name__ == .__main__.",
     "pragma: no cover",
 ]
+fail_under = 85
+# The total is rounded to this before it is compared, and to whole percent without it.
+precision = 2
 
 [tool.py-project-template]
-commit = "d042c03cf3a980d7c59e220f8dff40b58a429c23"
+commit = "574a479fbb58ff6330322b9611793ab2cde88aae"
+template_version = 7
 project_name = "ccreport"
 project_name_lowercase = "ccreport"
 systems = [
@@ -284,6 +288,5 @@ markers = ["slow: marks tests as slow (deselect with '-m \"not slow\"')"]
 addopts = [
     "--dist=worksteal",
     "-p", "no:pastebin",
-    "-p", "no:nose",
     "-p", "no:doctest",
 ]

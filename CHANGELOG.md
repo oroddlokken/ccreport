@@ -43,6 +43,9 @@
 ### Development
 
 - **CI skips lint and the tests for code that already passed.** A release pull request changes only `CHANGELOG.md`, so a release runs them once on GitHub instead of four times. "Re-run all jobs" still runs everything, and a push that changes only issues starts no run.
+- **`just audit` checks the dependencies for known vulnerabilities**, and GitHub runs it on every push to `main` and once a week.
+- **The server in the Docker image can no longer change its own code**: root owns the source and the packages.
+- **`just test-all` fails below 85 percent coverage**, `just TEST_WORKERS=3 test` runs with fewer workers, and pyright runs in the version that uv.lock has, locally and in CI.
 - **`just compare FOLDER` shows variants of a server page side by side**, so you can choose a design by eye. It is read-only, so a click in a panel cannot change the server. `scripts/compare_pages.py` is a copy of a tool from another repo and is not edited here.
 - **`just lint-all` and CI also run ty, pinned to 1.5.0.** Pyright still runs, and `just lint-ty` runs ty alone (closes ccreport-3n9c).
 

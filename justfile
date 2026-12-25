@@ -1,3 +1,5 @@
+TEST_WORKERS := "8"
+
 # list all targets
 default:
     @just --list
@@ -19,10 +21,9 @@ lint:
     uv run ruff check src tests tools
 
 # lint using pyright
-# latest unless the caller pins one, which ci.yml does to the version uv.lock
-# resolves: a pyright release upstream must not turn main red on its own
+# the version uv.lock has, so that a pyright release cannot fail CI on its own
 lint-pyright:
-    PYRIGHT_PYTHON_FORCE_VERSION=${PYRIGHT_PYTHON_FORCE_VERSION:-latest} uv run pyright src tests
+    uv run pyright src tests
 
 # lint using ty, pinned in pyproject.toml
 lint-ty:
@@ -33,6 +34,10 @@ lint-all:
     just lint
     just lint-ty
     just lint-pyright
+
+# audit dependencies for known vulnerabilities (needs network)
+audit:
+    uv audit --preview-features audit-command --locked
 
 # find dead code with vulture
 vulture:
@@ -101,15 +106,15 @@ docker-remove:
 
 # run tests
 test:
-    uv run pytest --timeout 30 -n 8 tests
+    uv run pytest --timeout 30 -n {{TEST_WORKERS}} tests
 
 # run only tests affected by code changes since last run
 test-changed:
-    uv run pytest --testmon --timeout 60 -n 8 tests
+    uv run pytest --testmon --timeout 60 -n {{TEST_WORKERS}} tests
 
 # run all tests with coverage
 test-all:
-    uv run pytest --timeout 60 -n 8 tests --cov-report=html --cov=src/ccreport
+    uv run pytest --timeout 60 -n {{TEST_WORKERS}} tests --cov-report=html --cov=src/ccreport
 
 # build an sdist and check what it carries
 check-sdist:

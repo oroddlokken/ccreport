@@ -29,7 +29,7 @@ The branch name is load-bearing. `publish.yml` fires only for a merged pull requ
 branch starts with `release/v`; landing the same commits any other way publishes nothing.
 
 `publish.yml` and `ci.yml` both run `just lint-all`, the test suite and `just check-sdist`, and
-each sets up its own toolchain and pins its own `PYRIGHT_PYTHON_FORCE_VERSION`. A step added to
+each sets up its own toolchain. A step added to
 one has to be added to the other, or the failure surfaces at release time, when the merge has
 already landed on `main`.
 
