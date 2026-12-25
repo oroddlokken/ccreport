@@ -30,6 +30,8 @@
   </form>
 </div>
 
+<div class="split">
+  <div>
 <section class="headline">
   <h1 class="figure" data-usd="{{ view.total_cost }}">{{ "${:,.2f}".format(view.total_cost) }}</h1>
   {% if view.nok_enabled %}
@@ -38,7 +40,6 @@
   <p class="dim footnote">Tokens priced at full API rates.</p>
 </section>
 
-<div class="split">
   <section class="accounts">
     <h2>Accounts</h2>
     {% for row in view.accounts %}
@@ -57,6 +58,7 @@
     <p class="dim">Nothing in this range.</p>
     {% endfor %}
   </section>
+  </div>
 
   <section class="chart-box">
     <div class="chart-head">

@@ -819,6 +819,18 @@ def revoke_token(conn: sqlite3.Connection, token_hash: str, now: float) -> bool:
     return cur.rowcount > 0
 
 
+def retire_machine(conn: sqlite3.Connection, machine_id: str, now: float) -> int:
+    """Revoke every active token *machine_id* has, and return how many there were.
+
+    The rows and the machine's records stay: this is what stops a machine that is
+    gone, where delete_machine erases what it pushed.
+    """
+    return conn.execute(
+        "UPDATE machine_tokens SET revoked_at = ? WHERE machine_id = ? AND revoked_at IS NULL",
+        (now, machine_id),
+    ).rowcount
+
+
 def delete_token(conn: sqlite3.Connection, token_hash: str) -> bool:
     """Remove a token's row. False when there was no row by that hash.
 

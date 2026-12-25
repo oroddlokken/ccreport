@@ -1022,3 +1022,51 @@ class TestPreferences:
         page = client.get("/settings/accounts").text
         assert "me@example.net" in page
         assert 'data-int="2"' in page
+
+
+class TestRetiringAMachine:
+    def test_it_revokes_every_active_token_and_keeps_the_records(self, app, client):
+        token = _token_from(_mint(client).text)
+        _mint(client)
+        client.post("/v1/ingest", json=sf.batch(), headers=sf.auth(token))
+        resp = client.post("/settings/machines/laptop-1/retire", follow_redirects=False)
+        assert (resp.status_code, resp.headers["location"]) == (303, "/settings/machines/laptop-1")
+        conn = app.state.db.connect()
+        revoked = [row[0] for row in conn.execute("SELECT revoked_at FROM machine_tokens")]
+        assert len(revoked) == 2
+        assert all(revoked)
+        assert conn.execute("SELECT COUNT(*) FROM server_records").fetchone()[0] == 1
+        assert client.post("/v1/ingest", json=sf.batch(), headers=sf.auth(token)).status_code == 401
+        client.post("/settings/machines/laptop-1/retire")
+        assert revoked == [row[0] for row in conn.execute("SELECT revoked_at FROM machine_tokens")]
+
+    def test_the_section_says_when_there_is_nothing_to_revoke(self, client):
+        _mint(client)
+        assert "Stop it pushing" in client.get("/settings/machines/laptop-1").text
+        client.post("/settings/machines/laptop-1/retire")
+        body = client.get("/settings/machines/laptop-1").text
+        assert "Stop it pushing" not in body
+        assert "It has no active token" in body
+
+    def test_an_unknown_machine_is_a_404_and_an_outsider_a_403(self, client, tmp_path):
+        assert client.post("/settings/machines/ghost/retire").status_code == 404
+        gated = TestClient(create_app(sf.config(tmp_path / "other", networks=sf.ELSEWHERE)))
+        assert gated.post("/settings/machines/ghost/retire").status_code == 403
+
+
+class TestSettingsTabs:
+    @pytest.mark.parametrize(("path", "tab"), [
+        ("/settings", "Preferences"), ("/settings/machines", "Machines"),
+        ("/settings/machines/laptop-1", "Machines"), ("/settings/accounts", "Accounts"),
+        ("/settings/projects", "Projects"),
+    ])
+    def test_each_page_marks_its_own(self, client, path, tab):
+        _mint(client)
+        body = client.get(path).text
+        assert re.findall(r'aria-current="page">(\w+)</a>', body) == ["Settings", tab]
+
+    def test_the_nav_has_four_links_and_other_pages_no_tabs(self, client):
+        body = client.get("/").text
+        assert re.findall(r">(\w+)</a>", body[body.index("<nav>"):body.index("</nav>")]) == [
+            "Dashboard", "Limits", "Speed", "Settings"]
+        assert 'class="tabs' not in body

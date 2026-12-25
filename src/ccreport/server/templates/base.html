@@ -14,12 +14,9 @@
 </head>
 <body>
   {% set p = request.url.path %}
-  {% set section = "settings" if p == "/settings"
+  {% set section = "settings" if p.startswith("/settings")
      else "limits" if p.startswith("/limits")
      else "speed" if p == "/speed"
-     else "machines" if p.startswith("/settings/machines") or p.startswith("/machine/")
-     else "accounts" if p.startswith("/settings/accounts") or p.startswith("/account/")
-     else "projects" if p.startswith("/settings/projects") or p.startswith("/project/")
      else "dashboard" %}
   <header>
     <div class="header-inner">
@@ -28,14 +25,20 @@
         <a href="/" {% if section == "dashboard" %}aria-current="page"{% endif %}>Dashboard</a>
         <a href="/limits" {% if section == "limits" %}aria-current="page"{% endif %}>Limits</a>
         <a href="/speed" {% if section == "speed" %}aria-current="page"{% endif %}>Speed</a>
-        <a href="/settings/machines" {% if section == "machines" %}aria-current="page"{% endif %}>Machines</a>
-        <a href="/settings/accounts" {% if section == "accounts" %}aria-current="page"{% endif %}>Accounts</a>
-        <a href="/settings/projects" {% if section == "projects" %}aria-current="page"{% endif %}>Projects</a>
         <a href="/settings" {% if section == "settings" %}aria-current="page"{% endif %}>Settings</a>
       </nav>
     </div>
   </header>
   <main>
+    {% if section == "settings" %}
+    <div class="tabs toggles">
+      {% for path, name in (("/settings", "Preferences"), ("/settings/machines", "Machines"),
+                            ("/settings/accounts", "Accounts"), ("/settings/projects", "Projects")) %}
+      {% set here = p == path or (path != "/settings" and p.startswith(path)) %}
+      <a class="toggle {% if here %}on{% endif %}" href="{{ path }}" {% if here %}aria-current="page"{% endif %}>{{ name }}</a>
+      {% endfor %}
+    </div>
+    {% endif %}
     {% block content %}{% endblock %}
   </main>
 </body>

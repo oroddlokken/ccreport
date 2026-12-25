@@ -22,6 +22,7 @@
   const selected = document.querySelector(".toggle.metric.on");
   let metric = selected ? selected.dataset.metric : "cost";
   let chart = null;
+  const HEIGHT = 300;
   // uPlot's own steps from a day up; it reads 30 as a month and 365 as a year.
   const DAY_STEPS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 15, 30, 60, 90, 120, 180, 365, 730, 1825];
 
@@ -135,19 +136,25 @@
   }
 
   function draw() {
-    const data = [xs, ...payload.series.map((s) => s[metric])];
-    // CCREPORT_LOCALE comes from format.js; the legend follows the same rules
+    // Stacked: a bar is drawn from zero to its account's share plus the ones
+    // under it, so the first series is the day's total and the later ones cover
+    // its lower part. The legend reads the accounts' own values back.
+    const own = payload.series.map((s) => s[metric]);
+    const total = xs.map((_, i) => own.reduce((sum, values) => sum + values[i], 0));
+    const stacked = own.map((_, k) =>
+      xs.map((_x, i) => own.slice(k).reduce((sum, values) => sum + values[i], 0)));
+    const data = [xs, ...stacked, total];
+    // CCREPORT_NUMBERS comes from format.js; the legend follows the same rules
     // as every other number on the page.
-    const usd = new Intl.NumberFormat(CCREPORT_LOCALE, {
-      style: "currency", currency: "USD", currencyDisplay: "symbol",
-    });
+    const usd = new Intl.NumberFormat(CCREPORT_NUMBERS, { style: "currency", currency: "USD" });
     const money = (u, v) => (v == null ? "--" : usd.format(v));
-    const count = (u, v) => (v == null ? "--" : new Intl.NumberFormat(CCREPORT_LOCALE).format(v));
+    const count = (u, v) => (v == null ? "--" : new Intl.NumberFormat(CCREPORT_NUMBERS).format(v));
+    const show = metric === "cost" ? money : count;
     // Daily points carry no clock; uPlot's default would read "12:00am".
     const day = new Intl.DateTimeFormat(CCREPORT_LOCALE, { dateStyle: "medium" });
     const opts = {
       width: box.clientWidth || 640,
-      height: 200,
+      height: HEIGHT,
       // Live, so the crosshair and hover points read the day's values out in
       // the legend -- without it they point at nothing.
       legend: { live: true },
@@ -160,25 +167,26 @@
       hooks: { setSelect: [(u) => { if (u.select.width > 0) selectDays(u); }] },
       series: [
         { value: (u, ts) => (ts == null ? "--" : day.format(new Date(ts * 1000))) },
-        ...payload.series.map((s) => ({
+        ...payload.series.map((s, k) => ({
           label: s.account,
           stroke: COLORS[s.slot % COLORS.length],
-          fill: COLORS[s.slot % COLORS.length] + "22",
-          width: 2,
-          // Thirty daily points is too dense for markers; the cursor's own
-          // hover point still lands on the day under the pointer.
-          // One day is one point, which a line cannot show.
-          points: { show: xs.length === 1 },
-          paths: uPlot.paths.spline(),
-          value: metric === "cost" ? money : count,
+          fill: COLORS[s.slot % COLORS.length],
+          width: 0,
+          points: { show: false },
+          paths: uPlot.paths.bars({ size: [0.8, 40] }),
+          value: (u, v, si, i) => show(u, i == null ? null : own[k][i]),
         })),
+        // In the legend alone: its bar is the first account's.
+        { label: "Total", stroke: "transparent", points: { show: false }, paths: () => null, value: show },
       ],
       scales: {
         // uPlot widens an axis of one point by years; half a day on each side
         // puts the point in the middle.
-        x: xs.length === 1 ? { range: () => [xs[0] - 43200, xs[0] + 43200] } : {},
-        // Anchored at zero, with headroom so the spline's overshoot at a peak
-        // is drawn rather than clipped flat against the plot edge.
+        // With more points the same half day keeps the edge bars whole.
+        x: {
+          range: (u, min, max) => (xs.length === 1
+            ? [xs[0] - 43200, xs[0] + 43200] : [min - 43200, max + 43200]),
+        },
         y: { range: (u, min, max) => [0, max * 1.08 || 1] },
       },
       axes: [
@@ -227,7 +235,7 @@
   window.addEventListener("resize", () => {
     cancelAnimationFrame(raf);
     raf = requestAnimationFrame(() => {
-      if (chart) chart.setSize({ width: box.clientWidth || 640, height: 200 });
+      if (chart) chart.setSize({ width: box.clientWidth || 640, height: HEIGHT });
     });
   });
   draw();

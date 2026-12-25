@@ -42,6 +42,44 @@
     return colors[(trace.slot ?? i) % colors.length];
   }
 
+  // The legend's numbers: uPlot's default follows the browser's locale, and
+  // every other amount on the page is in English.
+  const amount = new Intl.NumberFormat(CCREPORT_NUMBERS, { maximumFractionDigits: 2 });
+  const dollars = new Intl.NumberFormat(CCREPORT_NUMBERS, { style: "currency", currency: "USD" });
+  function value(unit) {
+    return (u, v) => {
+      if (v == null) return "--";
+      if (unit === "usd") return dollars.format(v);
+      return amount.format(v) + (unit === "percent" ? "%" : "");
+    };
+  }
+
+  // Tokens are drawn on a log scale: cache reads are about fifty times the rest,
+  // which a scale from zero draws as a flat line. Whole powers of ten at both
+  // ends, and those are the ticks.
+  function decades(traces) {
+    const values = traces.flatMap((t) => t.values).filter((v) => v > 0);
+    if (!values.length) return null;
+    const low = Math.floor(Math.log10(Math.min(...values)));
+    const high = Math.ceil(Math.log10(Math.max(...values)));
+    return Array.from({ length: Math.max(high - low, 1) + 1 }, (_, i) => 10 ** (low + i));
+  }
+
+  // The points a line cannot show: the ones with a gap on both sides.
+  function alone(u, si) {
+    const values = u.data[si];
+    return values.map((_, i) => i).filter((i) =>
+      values[i] != null && values[i - 1] == null && values[i + 1] == null);
+  }
+
+  function yScale(spec, steps) {
+    if (steps) return { distr: 3, range: () => [steps[0], steps[steps.length - 1]] };
+    // A quota is read against all of it, and it can pass 100%.
+    if (spec.unit === "percent") return { range: (u, min, max) => [0, Math.max(100, max * 1.02)] };
+    // From zero, as on the dashboard: a bar's height is its value.
+    return { range: (u, min, max) => [0, max * 1.08 || 1] };
+  }
+
   function draw(spec, box) {
     const xs = spec.axis.map(stamp);
     // A lone series is drawn as bars, except a fill curve: a quota rising over
@@ -49,6 +87,9 @@
     const bars = spec.traces.length === 1 && spec.unit !== "percent";
     // Half a bucket at each end, or the plot's edges cut the first and last bar
     // in half. On every chart, so a day is at the same place in all of them.
+    const steps = spec.unit === "tokens" ? decades(spec.traces) : null;
+    const last = xs[xs.length - 1];
+    const until = spec.until ? Math.max(stamp(spec.until), last) : last;
     const pad = xs.length > 1 ? (xs[1] - xs[0]) / 2 : 43200;
     const when = spec.axis.some((v) => v.length > 10) ? hourFmt : dayFmt;
     const opts = {
@@ -65,27 +106,35 @@
         ...spec.traces.map((trace, i) => ({
           label: trace.label,
           stroke: hue(trace, i),
-          fill: hue(trace, i) + (bars ? "cc" : "22"),
+          // The trace's own value: a zero the log scale leaves out is still a zero.
+          value: (u, v, si, at) => value(spec.unit)(u, at == null ? null : trace.values[at]),
+          // No fill on a log scale: its area has no zero to start from.
+          fill: steps ? undefined : hue(trace, i) + (bars ? "cc" : "22"),
           width: 2,
           paths: bars
             ? uPlot.paths.bars({ size: [0.7, 40], radius: 0.05 })
             : uPlot.paths.spline(),
-          // One bucket is one point, which a line cannot show.
-          points: { show: !bars && xs.length === 1 },
+          points: bars ? { show: false } : { show: true, filter: alone },
         })),
       ],
       scales: {
         // uPlot widens an axis of one point by years, so that one is fixed.
-        x: { range: (u, min, max) => (xs.length > 1 ? [min - pad, max + pad] : [xs[0] - pad, xs[0] + pad]) },
-        // From zero, as on the dashboard: a bar's height is its value.
-        y: { range: (u, min, max) => [0, max * 1.08 || 1] },
+        // Zoomed in, the end is the reader's; otherwise it is the window's reset.
+        x: {
+          range: (u, min, max) => (xs.length > 1
+            ? [min - pad, (max === last ? until : max) + pad] : [xs[0] - pad, Math.max(until, xs[0]) + pad]),
+        },
+        y: yScale(spec, steps),
       },
       axes: [
         { stroke: INK, grid: { stroke: GRID } },
-        { stroke: INK, grid: { stroke: GRID }, size: 60, values: tick(spec.unit) },
+        { stroke: INK, grid: { stroke: GRID }, size: 60, values: tick(spec.unit),
+          ...(steps ? { splits: () => steps, filter: (u, splits) => splits } : {}) },
       ],
     };
-    return new uPlot(opts, [xs, ...spec.traces.map((t) => t.values)], box);
+    // Zero has no place on a log scale, so it is a gap there.
+    const drawn = spec.traces.map((t) => (steps ? t.values.map((v) => v || null) : t.values));
+    return new uPlot(opts, [xs, ...drawn], box);
   }
 
   const drawn = [];

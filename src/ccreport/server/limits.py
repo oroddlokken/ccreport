@@ -130,9 +130,9 @@ def _account_of(sample: dict, aliases: dict[str, str]) -> str:
 def _tier_changes(conn) -> dict[str, list[float]]:
     """When each account's declared plan moved, oldest first, keyed by uuid.
 
-    A window is only cut where a plan change explains the fall, and the server's
+    A window is cut where a plan change explains a fall, and the server's
     tier history is declared rather than pushed: an account nobody typed a
-    timeline for has no changes and so is never cut. The first entry establishes
+    timeline for has no changes and is cut only by an early reset. The first entry establishes
     a tier rather than moving one — there is nothing before it to have moved
     from.
     """
@@ -160,8 +160,8 @@ def _merged_instances(
     the order each was first heard from.
 
     A group is then cut into stretches the way `windows.window_instances` cuts
-    one machine's: a plan change restarts the percentage under an unchanged
-    reset time, and a curve drawn across that fall belongs to neither quota. The
+    one machine's: a plan change or an early reset restarts the percentage under
+    an unchanged reset time, and a curve drawn across that fall belongs to neither quota. The
     machines are counted per stretch rather than per group, because the column
     says who reported a reading of the row it sits on.
     """
@@ -335,7 +335,7 @@ RUNNING_SPAN = timedelta(days=8)
 def _running(conn, now: datetime) -> list[RunningWindow]:
     """The windows that have not reset, whatever range the page is on.
 
-    One per account, window and model. A plan change cuts a window in stretches,
+    One per account, window and model. A plan change or an early reset cuts a window in stretches,
     and the last one is the quota in force. Unpriced, because a tile shows how
     full a window is and the table under it has the rest.
     """
@@ -570,7 +570,7 @@ def _charts(merged: list[reports.MergedRecord], row: WindowRow,
         at = int((item.record.timestamp.timestamp() - first) // step)
         return at if 0 <= at < len(axis) else None
 
-    return [
+    charts = [
         dashboard.Chart(
             key="fill", title="Fill", unit="percent", axis=axis,
             traces=_fill_traces(row.instance, first, step, len(axis)),
@@ -582,7 +582,7 @@ def _charts(merged: list[reports.MergedRecord], row: WindowRow,
                 lambda item: [(item.record.model, item.record.cost())]),
         ),
         dashboard.Chart(
-            key="tokens-kind", title="Tokens by kind", unit="tokens", axis=axis,
+            key="tokens-kind", title="Tokens by kind, log scale", unit="tokens", axis=axis,
             traces=dashboard.traced(merged, axis, position, dashboard.token_pairs),
         ),
         dashboard.Chart(
@@ -592,6 +592,11 @@ def _charts(merged: list[reports.MergedRecord], row: WindowRow,
                 lambda item: [("Calls", float(item.record.count))]),
         ),
     ]
+    # All four, though only the fill curve is read against the time left: they
+    # share a cursor, so an hour has to be at the same place in each.
+    for chart in charts:
+        chart.until = _stamp(row.instance.resets_at)
+    return charts
 
 
 def build_window(

@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import bisect
 from dataclasses import dataclass
+from itertools import zip_longest
 from typing import TYPE_CHECKING
 
 from ccreport import pricing
@@ -113,6 +114,13 @@ InstanceKey = tuple[str, str | None, float, int]
 # exactly one point, the step the write gate's whole-percent rule leaves room
 # for, bar a ten-point fall to zero on the day a plan changed.
 REBASE_DROP_PP = 5.0
+
+# What a quota that was reset early reads: under half a point, so 0% as shown.
+# Anthropic now and then clears a running week for everyone, and the reset time
+# stays where it was. In 3833 stored readings every fall to this was a quota that
+# started again: three resets and one plan change. The falls to 1% or more, 130 or
+# so, were an idle session drawing an old reading.
+RESET_READING_PP = 0.5
 
 # How far a recorded plan change may sit from the fall it explains. A change is
 # dated by the render that read the new config, or by the receipt date someone
@@ -386,10 +394,13 @@ def observed_rebase(samples: Sequence[dict], changes: Sequence[float]) -> float 
 def rebase_cuts(
     samples: list[dict], changes: Sequence[float],
 ) -> list[tuple[float | None, list[dict]]]:
-    """*samples* cut where a recorded plan change explains a fall in the reading.
+    """*samples* cut where the quota under them started again.
 
-    Each cut comes back beside the change that opened it, None for the stretch
-    that opened the window — that is the instant the quota behind it started
+    That is a fall in the reading that a recorded plan change explains, or one
+    that is an early reset by itself; see _reset_early.
+
+    Each cut comes back beside the change that opened it, None for a reset and
+    for the stretch that opened the window. The change is the instant the quota behind it started
     counting, and a report attributes the row there rather than at a first
     sample the capture can trail.
 
@@ -397,31 +408,42 @@ def rebase_cuts(
     percentage against the new allowance and leaves resets_at where it was, so a
     peak, a fill span or a rate taken across the fall describes neither quota.
 
-    Both halves are required, because neither is evidence on its own. Readings
+    A plan change needs both halves, because neither is evidence on its own. Readings
     fall past REBASE_DROP_PP without any plan change — two machines reading one
     account quota minutes out of step fall and recover, and six of the eight
     falls that size on the merged corpus had no change behind them. A change on
     its own is not evidence either: nothing in a sample names the plan it was
     read under, and a window that opened after the switch never fell.
 
-    *samples* must be in ts order and *changes* sorted. An account with no
-    recorded plan history has no changes and is never cut, which is what there
-    is no evidence for rather than a guess at it. Always at least one stretch,
-    so a caller can enumerate the result without checking for the ordinary
-    window.
+    *samples* must be in ts order and *changes* sorted. Without a recorded plan
+    history only an early reset cuts. Always at least one stretch, so a caller
+    can enumerate the result without checking for the ordinary window.
     """
     cuts: list[tuple[float | None, list[dict]]] = [(None, [])]
-    for s in samples:
+    for s, following in zip_longest(samples, samples[1:]):
         prev = cuts[-1][1][-1] if cuts[-1][1] else None
         change = (
             _change_for(changes, prev["ts"], s["ts"])
             if prev is not None and prev["used_pct"] - s["used_pct"] > REBASE_DROP_PP
             else None
         )
-        if change is not None:
+        if change is not None or _reset_early(prev, s, following):
             cuts.append((change, []))
         cuts[-1][1].append(s)
     return cuts
+
+
+def _reset_early(prev: dict | None, s: dict, following: dict | None) -> bool:
+    """Whether *s* is the first reading of a quota cleared before its reset time.
+
+    A fall to 0% that the next reading confirms by staying under the old level.
+    The confirmation costs one reading of delay, and keeps a machine that last
+    looked when the window was empty from splitting it.
+    """
+    if prev is None or following is None or s["used_pct"] >= RESET_READING_PP:
+        return False
+    return (prev["used_pct"] - s["used_pct"] > REBASE_DROP_PP
+            and prev["used_pct"] - following["used_pct"] > REBASE_DROP_PP)
 
 
 def instance_order(inst: WindowInstance) -> tuple[int, str, float, str, int]:
