@@ -113,6 +113,17 @@ def week_key(day: str) -> str:
     return (parsed - timedelta(days=parsed.weekday())).isoformat()
 
 
+def week_label(key: str) -> str:
+    """A week as its first and last day: "2026-12-21 – 12-27".
+
+    The Monday alone, which is what a week is keyed on, reads as a day. The year
+    is repeated only where the week ends in another one.
+    """
+    first, stop = _period_dates("week", key)
+    last = (stop - timedelta(days=1)).isoformat()
+    return f"{first} – {last if last[:4] != key[:4] else last[5:]}"
+
+
 def _period_dates(dimension: str, key: str) -> tuple[date, date]:
     """The first calendar day one period holds and the first day after it.
 
@@ -325,6 +336,8 @@ class Dashboard:
     scope: Scope | None = None
     chosen: bool = False
     """Whether start..end was selected by date, in place of the *days* range."""
+    planned: bool = True
+    """Whether the month and year tables have plan columns; see _price_rows."""
     charts: list[Chart] = field(default_factory=list)
     """Empty on the whole-server page, which has one chart and a toggle."""
 
@@ -706,9 +719,13 @@ def _utc_midnight(day: date) -> datetime:
     return datetime.combine(day, time.min, tzinfo=UTC)
 
 
-def _price_rows(rows: list[dict], dimension: str, plans: _Plans, nok: aggregate.NokCtx,
+def _price_rows(rows: list[dict], dimension: str, plans: _Plans | None, nok: aggregate.NokCtx,
                 span: tuple[date, date], today: date) -> None:
     """Add the plan columns to month or year *rows*, over the days the page covers.
+
+    *plans* is None on a page about one part of the spending, which has no such
+    columns: a project beside the whole subscription reads as a plan that lost
+    money. The tile there makes the same comparison and says it is a part.
 
     A row the page has only some days of is priced for those days and says how
     many they are: five days of spend against a whole month's plan reads as a
@@ -721,6 +738,8 @@ def _price_rows(rows: list[dict], dimension: str, plans: _Plans, nok: aggregate.
         days = (closes - opens).days
         if 0 < days < length:
             row["covered"], row["length"] = days, length
+        if plans is None:
+            continue
         bounds = _utc_midnight(opens), _utc_midnight(closes)
         usd = plans.cost(*bounds)
         if usd is None:
@@ -1049,8 +1068,10 @@ def build(conn, days: int, now: datetime | None = None,
     plans = _Plans(conn, {scope.key} if scope is not None
                    and scope.dimension == "account" else None)
     today = now.astimezone().date()
+    planned = scope is None or scope.dimension not in SLICE_SCOPES
     for dimension in PLANNED:
-        _price_rows(breakdowns[dimension], dimension, plans, nok, (start.date(), end.date()), today)
+        _price_rows(breakdowns[dimension], dimension, plans if planned else None, nok,
+                    (start.date(), end.date()), today)
 
     # The By-week, By-month and By-year rows are the only way out of a day page, so a
     # day nothing was spent on is a dead end without these. Seeded after the
@@ -1101,5 +1122,6 @@ def build(conn, days: int, now: datetime | None = None,
         machines=sorted({item.machine for item in merged}),
         scope=scope,
         chosen=span is not None,
+        planned=planned,
         charts=_charts(merged, axis, position_of, slots) if scope is not None else [],
     )

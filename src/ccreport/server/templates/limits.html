@@ -36,13 +36,13 @@
     <span class="dim">{{ group.rows | length }} window(s), {{ group.hits }} hit</span>
   </div>
   <div class="table-clip">
-  <table class="breakdown">
+  <table class="breakdown dated">
     <thead>
       <tr>
         <th scope="col">Reset</th>
         {% if group.scoped %}<th scope="col">Model</th>{% endif %}
         <th scope="col">Account</th>
-        <th scope="col" class="num">Peak</th>
+        <th scope="col" class="num peak">Peak</th>
         <th scope="col" class="num">Samples</th>
         <th scope="col" class="num">Fill</th>
         <th scope="col" class="num">pp/h</th>
@@ -60,7 +60,7 @@
         <td><a href="/limits/{{ group.window | urlencode }}/{{ row.key }}?model={{ (inst.model or '') | urlencode }}&amp;account={{ row.account | urlencode }}&amp;stretch={{ row.stretch }}">{{ inst.resets_at | when }}{% if inst.rebased %}<span title="the quota was rebased here; the rows above filled a different allowance">&dagger;</span>{% endif %}</a></td>
         {% if group.scoped %}<td>{{ inst.model or "—" }}</td>{% endif %}
         <td>{{ row.account }}</td>
-        <td class="num">{{ "%.1f" | format(inst.peak) }}%{% if inst.hit_limit %} <span class="hit">hit</span>{% endif %}</td>
+        <td class="num peak" data-int="{{ inst.peak }}">{% if inst.hit_limit %}<span class="hit">hit</span> {% endif %}{{ "%.1f" | format(inst.peak) }}%<span class="meter {% if inst.peak >= 80 %}full{% elif inst.peak >= 50 %}half{% endif %}"><span style="width: {{ [inst.peak, 100] | min }}%"></span></span></td>
         <td class="num" data-int="{{ inst.samples | length }}">{{ inst.samples | length }}</td>
         <td class="num">{{ "%.1f" | format(inst.fill_s / 3600) }}h</td>
         <td class="num">{% if inst.burn_pph is none %}—{% else %}{{ "%.2f" | format(inst.burn_pph) }}{% endif %}</td>

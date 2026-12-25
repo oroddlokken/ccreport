@@ -272,6 +272,8 @@ Detailed calculations: `docs/calculation-reference.md`. Read on demand.
   carries the model and the account in the query string: both can hold a slash
 - The month and year breakdowns and the "Value vs plan" tile both price a span through
   `dashboard._Plans`, which reads the declared timeline once per render. The
+  `SLICE_SCOPES` pages have the tile alone and no plan columns: a project's row
+  beside the whole subscription read as a plan that lost money. The
   tile shows wherever a plan is declared; on the `SLICE_SCOPES` pages — model,
   project, machine — the numerator is one part of what the subscription bought
   and the denominator is all of it, so the subline says "this project alone".

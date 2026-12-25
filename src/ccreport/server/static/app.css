@@ -355,6 +355,27 @@ form.days input { width: auto; padding: .1rem .4rem; font-size: .8rem; color-sch
    tiles and breakdown do not jump when the script lands. */
 #chart { margin-top: .5rem; min-height: 364px; }
 
+/* A window's peak: the number, then how much of the quota that is. The bar has one
+   hue and a faint track of it, amber once half the quota went and red from 80%. */
+.meter {
+  --meter: var(--chart-1);
+  display: inline-block;
+  vertical-align: middle;
+  width: 6rem;
+  height: 6px;
+  margin-left: .6rem;
+  border-radius: 0 3px 3px 0;
+  background: color-mix(in srgb, var(--meter) 22%, transparent);
+}
+.meter.half { --meter: var(--chart-4); }
+.meter.full { --meter: var(--off); }
+.meter > span { display: block; height: 100%; border-radius: inherit; background: var(--meter); }
+td.peak { white-space: nowrap; }
+/* The header ends over the numbers and not over the bars. */
+th.peak, th.peak button.sort { padding-right: 7.35rem; }
+th.peak.sortable { padding-right: 0; }
+th.num.peak button.sort::after { right: 6.7rem; }
+
 /* A window that ran out. Beside the peak rather than replacing it: 100.4% and
    99.6% are both "it ran out", and the reading is still what was measured. */
 .hit { color: var(--off); font-size: .75rem; text-transform: uppercase; letter-spacing: .04em; }
@@ -366,6 +387,16 @@ form.days input { width: auto; padding: .1rem .4rem; font-size: .8rem; color-sch
 .tile-sub { font-size: .75rem; }
 
 table.breakdown { margin-top: .5rem; }
+/* A date broken over two or three lines made each row that much higher. */
+.dated td:first-child { white-space: nowrap; }
+tr.total { font-weight: 600; }
+tr.total ~ tr.total td { border-top: 1px solid var(--dim); }
+tr.part td { color: var(--dim); }
+/* On a phone the whole first cell opens the row's page, not only its text. */
+@media (max-width: 40rem) {
+  table.breakdown td:first-child:has(> a:only-child) { padding: 0; }
+  table.breakdown td:first-child > a:only-child { display: block; padding: .5rem .75rem; }
+}
 /* The dashboard shows one breakdown at a time and the page below it is empty,
    so that table runs to its last row and the window does the scrolling. */
 .breakdown-clip { margin-top: .5rem; overflow-x: auto; }

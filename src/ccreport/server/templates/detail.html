@@ -24,7 +24,7 @@
     {% for link in steps %}
     <a class="step toggle" href="/{{ link.dimension }}/{{ link.key }}?days={{ view.days }}"
        rel="{{ link.step[:4] }}" aria-label="{{ link.step }} {{ link.dimension }}, {{ link.key }}">
-      {{- "‹ " if link.step == "previous" }}{{ link.key }}{{ " ›" if link.step == "next" }}</a>
+      {{- "‹ " if link.step == "previous" }}{{ link.key | week if link.dimension == "week" else link.key }}{{ " ›" if link.step == "next" }}</a>
     {% endfor %}
   </span>
   {% else %}
@@ -61,7 +61,7 @@
   {% if linked %}
   <div class="dim facts">
     {% for name in linked %}{% for row in view.breakdowns[name] -%}
-    <span>{{ name }} <a href="/{{ name }}/{{ row.key | urlencode }}?days={{ view.days }}{{ span_query if name not in periods }}">{{ row.key }}</a></span>
+    <span>{{ name }} <a href="/{{ name }}/{{ row.key | urlencode }}?days={{ view.days }}{{ span_query if name not in periods }}">{{ row.key | week if name == "week" else row.key }}</a></span>
     {% endfor %}{% endfor %}
   </div>
   {% endif %}
