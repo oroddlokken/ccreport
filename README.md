@@ -466,7 +466,7 @@ overrides the first two paths, `XDG_CONFIG_HOME` the third.
 ## Development
 
 `just --list` prints every recipe. `just test` runs the suite, `just lint-all`
-runs ruff and pyright, `just fmt` applies ruff's autofixes but deliberately not
+runs ruff, ty and pyright, `just fmt` applies ruff's autofixes but deliberately not
 `ruff format`; see `AGENTS.md` for why.
 
 Detailed calculations, cache schema and the reasoning behind the cost windows:

@@ -9,6 +9,7 @@ import sys
 import time
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 
 import pytest
 import server_fixture as sf
@@ -218,12 +219,12 @@ class TestPayload:
         """
         from ccreport.accounts import AccountTimeline
 
-        events = events or [{
+        logged: list[dict[str, Any]] = list(events) or [{
             "ts": TS - 86400,
             "identity": {"accountUuid": "u-acct", "emailAddress": "me@example.com",
                          "organizationName": "Org"},
         }]
-        for event in events:
+        for event in logged:
             cache_db.record_account_event(event["identity"], now=event["ts"])
         timeline = AccountTimeline(cache_db.load_account_events())
         conn = push._read_only(cache_db.DB_PATH)

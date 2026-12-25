@@ -109,7 +109,7 @@ import sys
 import time
 from datetime import datetime
 from pathlib import Path
-from typing import TYPE_CHECKING, NamedTuple
+from typing import TYPE_CHECKING, Any, NamedTuple
 
 if TYPE_CHECKING:
     import subprocess
@@ -978,8 +978,8 @@ def _capture_account(memo: dict | None = None, now: float | None = None) -> None
             cache_db.record_account_event(oauth, now=now)
         # Only a parse that got all the way through earns the skip; a torn read
         # or a database held by another writer has to be retried next render.
-        if stamp is not None:
-            memo["account"] = stamp  # type: ignore[index]
+        if memo is not None and stamp is not None:
+            memo["account"] = stamp
     except Exception:  # noqa: BLE001
         pass
 
@@ -1170,8 +1170,8 @@ def _rl_sample(
     if pct is None or resets_at is None:
         return None
     try:
-        used = float(pct)  # type: ignore[arg-type]
-        resets = float(resets_at)  # type: ignore[arg-type]
+        used = float(pct)  # type: ignore[arg-type]  # ty: ignore[invalid-argument-type]
+        resets = float(resets_at)  # type: ignore[arg-type]  # ty: ignore[invalid-argument-type]
     except (TypeError, ValueError):
         return None
     from ccreport import cache_db
@@ -3029,7 +3029,7 @@ def main() -> None:
 
     if test_mode:
         cwd = os.getcwd()
-        data = {
+        data: dict[str, Any] = {
             "session_id": "mock-session-id",
             "session_name": "mock-session",
             "version": "2.1.220",
@@ -3064,10 +3064,11 @@ def main() -> None:
             },
         }
         if test_null:
-            data["context_window"].update(
-                used_percentage=None, remaining_percentage=None,
-                current_usage=None, total_input_tokens=0, total_output_tokens=0,
-            )
+            data["context_window"] = {
+                **data["context_window"],
+                "used_percentage": None, "remaining_percentage": None,
+                "current_usage": None, "total_input_tokens": 0, "total_output_tokens": 0,
+            }
     else:
         raw = sys.stdin.read()
         try:

@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import io
 from datetime import UTC, datetime
+from typing import Any
 
 import pytest
 from rich.console import Console
@@ -13,14 +14,15 @@ from ccreport.accounts import AccountTimeline
 
 
 def record(**kw):
-    return aggregate.UsageRecord(**{
+    fields: dict[str, Any] = {
         "message_id": "resp-test", "model": "codex-auto-review",
         "tokens": aggregate.TokenCounts(input=100, output=20, cache_read=900),
         "timestamp": datetime(2026, 10, 1, tzinfo=UTC),
         "session_id": "root", "project": "shared", "source": "codex",
         "account_uuid": "chat-account", "thread_id": "child",
         "reasoning_output_tokens": 12, **kw,
-    })
+    }
+    return aggregate.UsageRecord(**fields)
 
 
 def keep_filters():

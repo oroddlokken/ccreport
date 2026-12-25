@@ -10,7 +10,7 @@ import shutil
 import subprocess
 import time
 from pathlib import Path
-from typing import cast
+from typing import Any, cast
 
 import pytest
 from _narrow import present
@@ -2201,7 +2201,7 @@ class TestFastCache:
         return tmp_path
 
     def _fetched(self, **overrides):
-        base = {
+        base: dict[str, Any] = {
             "git": sl.GitInfo("## main", "", "/some/project", "main", 3, 1),
             "battery": {"pct": 80, "state": "charging", "time": ""},
             "dsp": True,

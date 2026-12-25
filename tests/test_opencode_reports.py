@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime
+from typing import Any
 
 import pytest
 
@@ -11,14 +12,15 @@ from ccreport.accounts import AccountTimeline
 
 
 def record(**over):
-    return aggregate.UsageRecord(**{
+    fields: dict[str, Any] = {
         "message_id": "step-one", "dedup_key": "step-one", "source": "opencode",
         "model": "claude-sonnet-4-5-20250929", "provider": "anthropic",
         "tokens": aggregate.TokenCounts(input=10, output=7, cache_create=30, cache_read=50),
         "reasoning_output_tokens": 2, "reported_cost_usd": 0.0,
         "timestamp": datetime(2026, 9, 15, tzinfo=UTC), "session_id": "session-one",
         "thread_id": "root", "project": "shared", **over,
-    })
+    }
+    return aggregate.UsageRecord(**fields)
 
 
 def test_provider_reported_zero_does_not_hide_documented_api_value():

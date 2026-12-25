@@ -67,7 +67,7 @@ def _when(ts: float | None) -> str:
 
 
 templates.env.filters["when"] = _when
-templates.env.globals["asset"] = _asset
+templates.env.globals["asset"] = _asset  # ty: ignore[invalid-assignment]
 
 
 @router.get("/", response_class=HTMLResponse)

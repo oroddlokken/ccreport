@@ -12,6 +12,7 @@ import json
 import os
 import types
 from pathlib import Path
+from typing import Any
 
 import pytest
 from _narrow import present
@@ -24,7 +25,7 @@ UTC = dt.UTC
 
 
 def _rec(**kw):
-    defaults = {
+    defaults: dict[str, Any] = {
         "message_id": "m1",
         "model": "claude-opus-5",
         "tokens": ccr.TokenCounts(input=10, output=20, cache_create=30, cache_read=40),

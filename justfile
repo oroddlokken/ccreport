@@ -24,9 +24,14 @@ lint:
 lint-pyright:
     PYRIGHT_PYTHON_FORCE_VERSION=${PYRIGHT_PYTHON_FORCE_VERSION:-latest} uv run pyright src tests
 
+# lint using ty, pinned in pyproject.toml
+lint-ty:
+    uv run ty check src tests
+
 # run all linters
 lint-all:
     just lint
+    just lint-ty
     just lint-pyright
 
 # find dead code with vulture

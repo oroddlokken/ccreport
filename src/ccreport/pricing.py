@@ -1537,8 +1537,8 @@ def _scan_session_file(
     reply = ReplyTracker.load(cursor.reply) if cursor and cursor.reply else ReplyTracker()
     try:
         with open(path, "rb") as f:
-            if offset:
-                if _tail_digest(f, offset) != cursor.tail:  # type: ignore[union-attr]
+            if cursor and offset:
+                if _tail_digest(f, offset) != cursor.tail:
                     return None
                 f.seek(offset)
             total = 0.0
