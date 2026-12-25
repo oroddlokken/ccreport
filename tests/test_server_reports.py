@@ -788,6 +788,61 @@ class TestAccountNames:
         assert reports.account_names(app.state.db.connect()) == []
 
 
+class TestNamesFromTheIndex:
+    """The two name lists search an index once per name instead of reading every record."""
+
+    @pytest.fixture
+    def conn(self, tmp_path):
+        """Records in every combination of the columns that the index starts with."""
+        app = create_app(sf.config(tmp_path))
+        client = TestClient(app)
+        n = 0
+        for machine in ("laptop-1", "desk-1"):
+            token = sf.mint_for(app, machine, machine)
+            records = []
+            for account in ("u-b", "u-a"):
+                for label in (None, f"{account}@old", f"{account}@new"):
+                    for project in (None, "shared", f"{machine}-{account}-{label}"):
+                        n += 1
+                        # One call that both machines pushed, whose desk copy has dup = 1.
+                        key = f"k{n}" if project != "shared" else f"both-{account}-{label}"
+                        records.append(sf.record(
+                            mid=key, dk=key, ts=_ts(1) + n, account_uuid=account,
+                            account_label=label, project=project))
+            client.post("/v1/ingest", headers=sf.auth(token),
+                        json=sf.batch(records, path=f"/p/{machine}.jsonl", label=machine))
+        return app.state.db.connect()
+
+    def test_the_projects_are_those_a_scan_finds(self, conn):
+        scan = conn.execute(
+            "SELECT DISTINCT machine_id, project FROM server_records WHERE project IS NOT NULL")
+        found = conn.execute(reports._PROJECT_NAMES_SQL).fetchall()
+        assert sorted(found) == sorted(scan.fetchall())
+        assert conn.execute("SELECT COUNT(*) FROM server_records WHERE dup = 1").fetchone()[0] > 0
+        assert len(reports.project_choices(conn)) == 13
+
+    def test_the_accounts_are_those_a_scan_finds_oldest_first(self, conn):
+        scan = conn.execute(
+            "SELECT account_uuid FROM server_records GROUP BY account_uuid ORDER BY MIN(ts)")
+        assert [r["account_uuid"] for r in reports.account_names(conn)] == [
+            row[0] for row in scan]
+
+    def test_an_empty_database_has_no_projects(self, tmp_path):
+        app = create_app(sf.config(tmp_path))
+        assert reports.project_choices(app.state.db.connect()) == []
+
+    def test_neither_list_scans_the_records(self, conn):
+        statements: list[str] = []
+        conn.set_trace_callback(statements.append)
+        reports.account_names(conn)
+        reports.project_choices(conn)
+        conn.set_trace_callback(None)
+        plans = [row[3] for sql in statements for row in conn.execute(f"EXPLAIN QUERY PLAN {sql}")]
+        assert [p for p in plans if "server_records" in p or " r " in f"{p} "]
+        # The one SCAN of the table is MIN(account_uuid), which stops at the first entry.
+        assert [p for p in plans if p.startswith("SCAN r")] == []
+
+
 class TestAccountAliases:
     """A screenshot of the dashboard leaks the login email; an alias is the fix."""
 

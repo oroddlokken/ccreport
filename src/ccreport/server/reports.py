@@ -646,14 +646,23 @@ def account_overview(conn: sqlite3.Connection) -> list[dict]:
     ]
 
 
+_ACCOUNTS_CTE = """accounts(uuid) AS (
+        SELECT MIN(account_uuid) FROM server_records
+        UNION ALL
+        SELECT (SELECT MIN(r.account_uuid) FROM server_records r WHERE r.account_uuid > accounts.uuid)
+          FROM accounts WHERE accounts.uuid IS NOT NULL
+    )"""
+"""Each account once, and a NULL last. One index search per account, where a
+DISTINCT over server_records reads an index entry per record."""
+
+
 def account_names(conn: sqlite3.Connection) -> list[dict]:
     """Every account with records here and the newest label it pushed, oldest account first.
 
     The two fields off account_overview that naming an account needs, without
     the totals beside them: that query deduplicates the whole table to sum a
-    cost, which took 2.23s of the 4.30s a detail page spent building where a
-    distinct over the account column takes 0.07s, and a caller that only wants
-    a name discards every figure it paid for.
+    cost, which took 2.23s of the 4.30s a detail page spent building, and a
+    caller that only wants a name discards every figure it paid for.
 
     The label is the newest one that account pushed, as it is there: a person
     who changed their login email has both in the table.
@@ -661,15 +670,18 @@ def account_names(conn: sqlite3.Connection) -> list[dict]:
     The order is the one chart colours are given out in, so a new account is
     last and moves nobody else's.
     """
-    rows = conn.execute("""
-        SELECT a.account_uuid,
+    rows = conn.execute(f"""
+          WITH RECURSIVE {_ACCOUNTS_CTE}
+        SELECT a.uuid,
                (SELECT r.account_label FROM server_records r
-                 WHERE r.account_uuid = a.account_uuid AND r.account_label IS NOT NULL
+                 WHERE r.account_uuid = a.uuid AND r.account_label IS NOT NULL
               ORDER BY r.ts DESC LIMIT 1)
-          FROM (SELECT DISTINCT account_uuid FROM server_records) a
-      ORDER BY (SELECT MIN(r.ts) FROM server_records r WHERE r.account_uuid = a.account_uuid),
-               a.account_uuid
-    """).fetchall()
+          FROM accounts a
+         WHERE a.uuid IS NOT NULL
+      ORDER BY (SELECT r.ts FROM server_records r WHERE r.account_uuid = a.uuid
+              ORDER BY r.ts LIMIT 1),
+               a.uuid
+    """).fetchall()  # noqa: S608 - _ACCOUNTS_CTE is a literal
     return [{"account_uuid": row[0], "label": row[1]} for row in rows]
 
 
@@ -682,17 +694,47 @@ def account_choices(conn: sqlite3.Connection) -> list[str]:
     }, key=str.casefold)
 
 
+_PROJECT_NAMES_SQL = f"""
+      WITH RECURSIVE {_ACCOUNTS_CTE},
+      labels(dup, machine_id, uuid, label, n) AS (
+        SELECT d.column1, m.machine_id, a.uuid, NULL, 0
+          FROM (VALUES (0), (1)) d, machines m, accounts a
+         WHERE a.uuid IS NOT NULL
+        UNION ALL
+        SELECT l.dup, l.machine_id, l.uuid,
+               (SELECT MIN(r.account_label) FROM server_records r
+                 WHERE r.dup = l.dup AND r.machine_id = l.machine_id AND r.account_uuid = l.uuid
+                   AND r.account_label > COALESCE(l.label, '')),
+               l.n + 1
+          FROM labels l WHERE l.n = 0 OR l.label IS NOT NULL
+      ),
+      projects(dup, machine_id, uuid, label, project) AS (
+        SELECT dup, machine_id, uuid, label, '' FROM labels WHERE n = 0 OR label IS NOT NULL
+        UNION ALL
+        SELECT p.dup, p.machine_id, p.uuid, p.label,
+               (SELECT MIN(r.project) FROM server_records r
+                 WHERE r.dup = p.dup AND r.machine_id = p.machine_id AND r.account_uuid = p.uuid
+                   AND r.account_label IS p.label AND r.project > p.project)
+          FROM projects p WHERE p.project IS NOT NULL
+      )
+    SELECT DISTINCT machine_id, project FROM projects WHERE project != ''
+"""  # noqa: S608 - _ACCOUNTS_CTE is a literal
+"""Each (machine, project) pair once. The first row of `labels` per group, n = 0, is
+the records with no label, and '' starts each group of `projects`."""
+
+
 def project_choices(conn: sqlite3.Connection) -> list[str]:
     """Every named project's displayed name, sorted, for a page's project filter.
 
     A record whose project was withheld is left out, as project_overview leaves it out.
+
+    Each step is one search of idx_srec_group, which starts with the columns named
+    here, so the cost follows the number of names and not the number of records.
     """
     aliases = db.project_aliases(conn)
     return sorted({
         aliases.get((machine_id, project)) or project
-        for machine_id, project in conn.execute(
-            "SELECT DISTINCT machine_id, project FROM server_records WHERE project IS NOT NULL",
-        )
+        for machine_id, project in conn.execute(_PROJECT_NAMES_SQL)
     }, key=str.casefold)
 
 
