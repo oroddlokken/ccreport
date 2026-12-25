@@ -17,14 +17,13 @@
   {% if today.cost %}
   {% set most = today.hours[today.busiest] %}
   <div class="wide">
-    <h2>By hour</h2>
+    <h2>Hour</h2>
     <div class="hours" role="img" aria-label="Spend by hour, most at {{ "%02d:00" | format(today.busiest) }}">
       {% for cost in today.hours %}
       <span data-tip="{{ "%02d:00" | format(loop.index0) }} · {{ "${:,.2f}".format(cost) }}">{% if cost %}<i style="height: {{ [cost / most * 100, 4] | max | round(1) }}%"></i>{% endif %}</span>
       {% endfor %}
     </div>
     <div class="hour-axis dim"><span>00</span><span>06</span><span>12</span><span>18</span></div>
-    <div class="dim small">Most at {{ "%02d:00" | format(today.busiest) }}, {{ "${:,.2f}".format(most) }}</div>
   </div>
   <div class="wide">
     <h2>Projects</h2>

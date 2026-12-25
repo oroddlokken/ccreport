@@ -127,11 +127,16 @@ class TestPanel:
         assert f'href="/day/{DAY}">Details' in body
         assert f"/project/projA?days=0&from={DAY}&to={DAY}" in body.replace("&amp;", "&")
 
+    def test_the_hour_chart_has_a_heading_and_no_line_under_it(self, tmp_path):
+        panel = _panel(_app(tmp_path, [_rec()]))
+        assert "<h2>Hour</h2>" in panel
+        assert "Most at" not in panel
+
     def test_a_day_with_no_spend(self, tmp_path):
         panel = _panel(_app(tmp_path, [_rec(3)]))
         assert "$0.00" in panel
         assert "An average active day is $" in panel
-        assert "By hour" not in panel
+        assert "<h2>Hour</h2>" not in panel
         assert "Projects" not in panel
 
     def test_no_limits_heading_without_samples(self, tmp_path):
