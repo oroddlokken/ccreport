@@ -52,7 +52,7 @@ def test_a_value_that_is_not_a_list_is_ignored(capsys):
 
 
 def test_discovery_does_not_look_for_a_switched_off_tool(monkeypatch):
-    from ccreport import opencode_scan
+    from ccreport import opencode_scan, vibe_history, vibe_scan
 
     def forbidden():
         raise AssertionError("a switched-off tool was looked for")
@@ -60,6 +60,8 @@ def test_discovery_does_not_look_for_a_switched_off_tool(monkeypatch):
     monkeypatch.setattr(scan, "_PROJECT_ROOTS", ())
     monkeypatch.setattr(scan.codex_scan, "discover_codex_files", forbidden)
     monkeypatch.setattr(opencode_scan, "discover_opencode_units", forbidden)
+    monkeypatch.setattr(vibe_scan, "discover_vibe_files", forbidden)
+    monkeypatch.setattr(vibe_history, "discover_vibe_history_units", forbidden)
     write_sources('["claude"]')
     assert scan.discover_jsonl_files() == []
 
@@ -118,6 +120,16 @@ def test_server_env_parses_like_the_networks_list(monkeypatch):
     assert config.load_config().sources == {"claude", "opencode"}
     monkeypatch.setenv(config.SOURCES_ENV, "codex")
     assert config.enabled_sources() == {"claude", "codex"}
+
+
+def test_server_ingest_still_rejects_vibe_records(tmp_path):
+    app = create_app(sf.config(tmp_path))
+    token = sf.mint_for(app)
+    batch = sf.batch([sf.record(source="vibe", model="mistral-large-4-0")])
+    response = TestClient(app).post("/v1/ingest", json=batch, headers=sf.auth(token))
+    assert response.status_code == 422
+    assert "source" in response.text
+    assert sf.stored(app, "laptop-1") == []
 
 
 def _mixed_batch() -> tuple[dict, dict]:

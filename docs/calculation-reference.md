@@ -1,4 +1,4 @@
-# Calculation Reference — Claude Code, Codex and OpenCode Usage & Cost Pipeline
+# Calculation Reference — Claude Code, Codex, OpenCode and Mistral Vibe Usage & Cost Pipeline
 
 ## Table of Contents
 
@@ -14,6 +14,9 @@
 10. [Request Speed (speed.py)](#10-request-speed)
 11. [Codex Usage](#11-codex-usage)
 12. [OpenCode Usage](#12-opencode-usage)
+13. [Interactive report startup and diagnostics](#13-interactive-report-startup-and-diagnostics)
+14. [Year Recap](#14-year-recap)
+15. [Mistral Vibe Usage](#15-mistral-vibe-usage)
 
 ---
 
@@ -2232,3 +2235,229 @@ The persona is the first match, in this order; the thresholds are constants in
 | The Monogamist | One of several projects took 70% of the cost |
 | The Project Hoarder | 20 projects, none with 25% of the cost |
 | The Steady Producer | None of the above |
+
+## 15. Mistral Vibe Usage
+
+`vibe_hook.py` and `vibe_scan.py` support new Mistral Vibe v3.2.9+ calls through
+opt-in `pre_llm` and `post_llm` hooks. `vibe_history.py` imports retained
+v3.2.9+ unified journal history. Older Vibe versions and legacy formats are
+outside this milestone.
+
+### 15.1 Hook collection and privacy
+
+`ccreport-vibe-hook` is a stdlib-only console command. The two hook entries in
+`~/.vibe/hooks.toml` call that same command; README has the exact TOML. The
+command appends compact JSON lines under a per-session lock, then exits without
+stdout. Expected payload and I/O errors go to `errors.log` and still return zero.
+
+The root is `$XDG_DATA_HOME/ccreport/vibe-hook`, or
+`~/.local/share/ccreport/vibe-hook` when `XDG_DATA_HOME` is unset. Each session
+has one `<sha256(session_id)>.jsonl` file. The root and `.locks/` are mode 0700;
+event, lock and error files are mode 0600.
+
+Every event contains a schema version, event name, collector receipt time,
+session ID, parent session ID, turn ID, agent name and cwd. A `pre_llm` event
+adds `model`. A `post_llm` event adds `finish_reason` and `usage`, with the six
+counts `input_tokens`, `output_tokens`, `total_tokens`, `cached_input_tokens`,
+`cache_write_tokens` and `reasoning_tokens`; provider-null usage stays null.
+
+Vibe sends `transcript_path`, response text and tool calls to the hook process.
+The collector does not project those fields, prompts or tool inputs into an
+event, and never opens the transcript. Session and turn identifiers and cwd are
+usage metadata, so the directory permissions above are part of the format.
+
+### 15.2 Pairing, call identity and retention
+
+The collector file is append-only. `vibe_scan.py` reads it whole on every
+changed-file parse and recomputes pairing; no second state database exists.
+Identity for a match is the exact tuple `(session_id, parent_session_id,
+turn_id, agent_name, cwd)`.
+
+A pre event adds one pending call and increments the parser's generation. For a
+post event:
+
+1. One pending call with the same identity supplies the model and is removed.
+2. Several matches make the post ambiguous: those pending calls are cleared,
+   and the post keeps its tokens with model `unknown`.
+3. With no match, a post identical to the last post in generation, identity,
+   finish reason and normalized usage is an immediate duplicate delivery and
+   is skipped. Any other unmatched post keeps its tokens with model `unknown`.
+
+A turn can contain several model calls; sequential pre/post pairs in one turn
+therefore produce separate records. Vibe supplies no call ID or event timestamp
+in these payloads, so arbitrary reordered duplicate delivery cannot be
+distinguished from a new identical call. The format assumes call-order delivery
+within each session file.
+
+The post event's line number is its stable call identity:
+
+```text
+message_id = <session_id>:<post_line>
+dedup_key  = vibe:<session_id>:<post_line>
+```
+
+Appending never moves an earlier line, so a restart or later scan keeps the
+same keys. Copying a file also copies its keys, and the normal source-aware
+read-time dedup applies. Do not rotate or truncate these files in this
+milestone; line numbers would stop being durable identities.
+
+Pending pre events at EOF, unmatched or ambiguous posts, provider-null usage
+and skipped duplicates produce a `SourceImportWarning` with counts. Null usage
+adds no record. The reader ignores an unterminated final line. Before the next
+append, the collector truncates only that incomplete tail under the session
+lock, so a stopped writer cannot join new JSON to it. A malformed complete line
+or invalid token invariant raises `VibeReadError`; `scan.py` marks that file
+unreadable and does not replace its previous cache.
+
+### 15.3 Token normalization
+
+Vibe's current `formats.py` documents cached and cache-written tokens as parts
+of input. Its provider adapters normalize reasoning into output. The conversion
+is:
+
+```text
+ordinary_input = input_tokens - cached_input_tokens - cache_write_tokens
+output         = output_tokens
+cache_read     = cached_input_tokens
+cache_create   = cache_write_tokens
+reasoning      = reasoning_tokens       # preserved subset of output
+record_total   = ordinary_input + output + cache_read + cache_create
+               = input_tokens + output_tokens = total_tokens
+```
+
+Every count must be a nonnegative integer, not a boolean. The reader also
+requires `total_tokens == input_tokens + output_tokens`,
+`cached_input_tokens + cache_write_tokens <= input_tokens`, and
+`reasoning_tokens <= output_tokens`. A violation is rejected rather than
+assigned to a guessed category. Reasoning is never added to the total twice.
+
+### 15.4 Reports, accounts and boundaries
+
+For hook-collected records, the post event's collector receipt time is the
+record timestamp. Vibe supplies no event timestamp in those payloads, so
+local-day bucketing and pricing-effective-date selection are approximate.
+Historical records use the journal timestamp described in section 15.6.
+Project, cwd and repo use `scan.project_for_cwd` and the normal merge rules.
+`thread_id` is the event's own session ID; the single parent ID in the payload
+is not enough to invent a root chain. Request-speed start and end remain null.
+
+`source="vibe"`, the reasoning count and thread ID survive cache serialization,
+rollups and JSON. Provider, reported cost, logged cost and billing account are
+null. Accounts render as `Mistral Vibe – unknown account`. The existing push
+account guard leaves these records local. Server ingest and merged reports,
+`ccreport archive`, and local `-A` pull are not supported for Vibe in this
+milestone. The status line, `ccu`, quota guard and `limits` remain Claude
+readers.
+
+Models without a verified dated price remain `unpriced`; no rate is borrowed
+from another Mistral model. `sources` defaults to all four tools. An explicit
+list without `vibe` stops discovery and hides its cached rows from reports and
+push without deleting them.
+
+### 15.5 Evidence and tests
+
+Current-source references:
+
+- [Hook payload construction](https://github.com/mistralai/mistral-vibe/blob/main/harness/runtimes/python/python/mistralai_vibe_local_harness/vibe/_hook_runner.py)
+- [Usage protocol and total invariant](https://github.com/mistralai/mistral-vibe/blob/main/harness/runtimes/python/python/mistralai_vibe_local_harness/protocol.py)
+- [Provider usage normalization](https://github.com/mistralai/mistral-vibe/blob/main/harness/runtimes/python/python/mistralai_vibe_local_harness/vibe/completion_profile/formats.py)
+- [Vibe hook and session documentation](https://github.com/mistralai/mistral-vibe/blob/main/vibe/plugins/builtins/vibe/skills/vibe/SKILL.md)
+
+`tests/test_vibe_hook.py` covers field projection, privacy, permissions,
+fail-open diagnostics, invalid payloads and concurrent appends.
+`tests/test_vibe_scan.py` covers pairing, several calls per turn, duplicate
+pre/post delivery, unmatched and ambiguous posts, null usage, restart appends,
+partial and malformed lines, token invariants, and resume/fork/subagent identity.
+`tests/test_scan_vibe_integration.py` covers discovery, cache writes and
+preservation, script-hash invalidation, source switching, CLI filtering,
+source-aware dedup and the local push guard.
+`tests/test_vibe_history.py` covers core/action duplication, replay conflicts,
+rotation, missing journals and timestamps, model evidence, metadata fallback,
+hook cutoffs, partial lines and privacy markers.
+`tests/test_vibe_history_integration.py` covers lazy virtual discovery, cache
+reuse, rotation through SQLite, malformed-input preservation and source
+switching.
+
+### 15.6 Retained journal history
+
+Historical import is automatic when `vibe` is in `sources`; the hooks are not
+needed for earlier sessions. The root is `$VIBE_HOME/logs/session/unified`, or
+`~/.vibe/logs/session/unified` when `VIBE_HOME` is unset. Only the current
+v3.2.9+ layout is read. `listing-summary.json` supplies session identity, parent
+and root IDs, cwd and session metadata; `meta.json` is the fallback for older
+retained root sessions. No cumulative total becomes a call record.
+
+Discovery creates one lazy virtual `SourceUnit` per session. Its fingerprint
+covers the relative paths, mtimes and sizes of the listing, meta, journal files
+and matching hook collector file. Unchanged sessions use their cached records;
+a changed session is parsed and merged with the previous records for that
+virtual path. This merge preserves calls whose journal segments rotated away.
+A missing journal retains those calls with a warning. Exact replayed events
+are counted once. Conflicting action IDs, usage or timestamps raise
+`VibeHistoryReadError`, so `scan.py` leaves the previous cache in place.
+Model-only conflicts keep the first imported model with a note; a later
+checkpoint can resolve an earlier `unknown` model.
+
+The authoritative call is `core_input` with
+`payload.input.command.type = "completion_succeeded"`. Its command supplies
+`action_id`, its result supplies usage and finish reason, and
+`payload.input.determinism.time_unix_ms` supplies the UTC timestamp. The matching
+`action_result` is validated but never counted as another call. An action result
+without a core completion is skipped with a note because it has no trustworthy
+call timestamp; a core completion without an action result is imported with a
+note. Unterminated final lines are ignored, while malformed complete lines and
+invalid required fields raise an error. Unknown event types are ignored.
+
+The stable identities are:
+
+```text
+message_id = <session_id>:<action_id>
+dedup_key  = vibe-history:<session_id>:<action_id>
+```
+
+`source="vibe"`, `session_id` and `thread_id` use the session directory's
+canonical ID, matching the hook parser's own-session thread rule. Parent and
+root IDs remain metadata and do not merge forked, resumed or subagent sessions.
+Project, cwd and repo come from listing `entry.metadata.cwd`, with meta
+`origin_directory`, `environment.working_directory` and `repository_root` as
+fallbacks, through `scan.project_for_cwd`. Missing metadata gives project
+`unknown` and a note. Account UUID, logged cost, reported cost and request-speed
+bounds remain null.
+
+Normal local reports do not print Vibe import notes. `--debug` prints them to
+stderr, including for JSON reports and reports with no records. Other tools'
+import notes and unrelated Python warnings are unchanged.
+
+Token conversion is the same function as the hook parser (`usage_from_payload`),
+including all total, cache and reasoning invariants. The journal timestamp is
+the record timestamp, so historical day bucketing does not use collector
+receipt time. It is the completion commit time, not a request-start/end span.
+
+Model attribution is deliberately conservative. An explicit completion
+`model`, `model_id` or `model_name` is used when present; `model_path` is not a
+model field. Otherwise, the latest `model_change` checkpoint at or before the
+call supplies an inferred model and a warning. Calls before the first checkpoint
+or without checkpoint evidence remain `unknown`. The current `active_model` in
+session metadata is not assigned to every historical call. Checkpoint-derived
+attribution is approximate and is included in import notes.
+
+The session's cumulative `totalTokens`/`total_tokens` is used only for a
+coverage check. If the merged records' token total differs, the warning prints
+both totals and says rotation or the hook cutoff may explain the difference.
+This makes missing history visible without inventing replacement calls.
+
+Hook overlap uses a coverage boundary, not fuzzy matching. For each session,
+the matching collector file supplies the earliest `pre_llm` receipt. Journal
+calls before that instant are imported; calls at or after it are left to the
+hook collector and counted in a note. The same cutoff applies to previous cache
+entries when a new hook event arrives. A collector with no pre event, or with a
+post event before the first pre event, has no safe boundary: history parsing
+raises an error with a note and leaves its previous cache intact. This can leave
+a gap if the collector misses a call; it does not claim complete coverage.
+Collector files must remain append-only so the boundary stays recoverable.
+
+Historical records remain local. The existing push account guard, external-tool
+archive guard and Claude-only pull keep them out of push/server, archive and
+`-A` paths. Journal response parts, tool contents, prompts and transcript
+contents are read as part of JSON parsing but are never projected into
+`UsageRecord` or the cache.

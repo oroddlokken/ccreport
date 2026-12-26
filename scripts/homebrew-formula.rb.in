@@ -19,7 +19,8 @@ class Ccreport < Formula
     pip = ["python3.14", "-m", "pip", "--python=#{libexec}/bin/python", "install", "--no-deps", "--no-cache-dir"]
     system(*pip, "--only-binary=:all:", "--require-hashes", "-r", "requirements.txt")
     system(*pip, *Dir["ccreport-*.whl"])
-    bin.install_symlink libexec/"bin/ccreport", libexec/"bin/ccu"
+    bin.install_symlink libexec/"bin/ccreport", libexec/"bin/ccu",
+                       libexec/"bin/ccreport-vibe-hook"
   end
 
   test do
@@ -27,6 +28,8 @@ class Ccreport < Formula
     system bin/"ccu", "--help"
     # --help does not import every dependency, so these do.
     system libexec/"bin/python", "-c",
-           "import ccreport.ccreport, ccreport.ccu, ccreport.server.factory, granian, meteorjson, rich, watchfiles"
+           "import ccreport.ccreport, ccreport.ccu, ccreport.vibe_hook, ccreport.vibe_history, "
+           "ccreport.server.factory, "
+           "granian, meteorjson, rich, watchfiles"
   end
 end

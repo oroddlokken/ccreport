@@ -723,8 +723,8 @@ console = Console(soft_wrap=True)
 
 
 @contextmanager
-def _import_diagnostics(tool: str | None) -> Generator[list[str]]:
-    """Defer our import diagnostics; leave unrelated Python warnings visible."""
+def _import_diagnostics(tool: str | None, *, debug: bool = False) -> Generator[list[str]]:
+    """Defer import diagnostics; Vibe notes need debug, unrelated warnings stay visible."""
     notes: list[str] = []
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always", sources.SourceImportWarning)
@@ -732,6 +732,8 @@ def _import_diagnostics(tool: str | None) -> Generator[list[str]]:
     for item in caught:
         warning = item.message
         if isinstance(warning, sources.SourceImportWarning):
+            if warning.source == "vibe" and not debug:
+                continue
             if tool is None or warning.source == tool:
                 note = f"{sources.tool_label(warning.source)}: {warning.summary}"
                 if note not in notes:
@@ -3411,7 +3413,7 @@ def cmd_wrapped(args) -> None:
 
     with (
         console.status("Counting the slop…") if sys.stdout.isatty() else nullcontext(),
-        _import_diagnostics(None) as notes,
+        _import_diagnostics(None, debug=args.debug) as notes,
     ):
         local = load_all_records(since=since, until=until)
     remote = _remote_records(since, until, None, None) if args.all else RemoteSpend([], set())
@@ -3450,7 +3452,7 @@ def main() -> None:
     # from the environment takes precedence.
     os.environ.setdefault("CLAUDE_CACHE_SNAPSHOT_DEFER", "1")
     parser = argparse.ArgumentParser(
-        description="Analyze Claude Code, Codex and OpenCode token usage and API value.",
+        description="Analyze Claude Code, Codex, OpenCode and Mistral Vibe token usage and API value.",
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog="Examples:\n"
                "  ccreport daily --since 20260201\n"
@@ -3485,7 +3487,7 @@ def main() -> None:
         p.add_argument("--tool", choices=sources.TOOL_NAMES, default=argparse.SUPPRESS,
                        help="Filter by originating tool")
         p.add_argument("--debug", action="store_true", default=argparse.SUPPRESS,
-                       help="Print startup phase timings to stderr")
+                       help="Print startup timings and Vibe import notes to stderr")
         p.add_argument("--json", "-j", action="store_true", help="Output as JSON")
         p.add_argument("--no-mva", action="store_true", help="Show NOK without 25%% MVA")
         # SUPPRESS, not None: a subparser argument with a default overwrites
@@ -3672,7 +3674,9 @@ def main() -> None:
     parser.add_argument("--server", help="Render the merged reports from this ccreport server")
     parser.add_argument("--machine", help="With --server: only this machine's records")
 
-    parser.add_argument("--debug", action="store_true", help="Print startup phase timings to stderr")
+    parser.add_argument(
+        "--debug", action="store_true", help="Print startup timings and Vibe import notes to stderr",
+    )
     args = parser.parse_args()
 
     if args.command in ("overrides", "merge", "unmerge"):
@@ -3774,7 +3778,7 @@ def _run_local_report(args: argparse.Namespace, run: startup.ReportRun, *, inter
         # depend on which records come back, only on which recent dates the rate
         # cache is still short of, so it runs while the records are being read.
         prefetch = exchange.start_prefetch()
-        with _import_diagnostics(args.tool) as import_notes:
+        with _import_diagnostics(args.tool, debug=args.debug) as import_notes:
             records = load_all_records(
                 since=since, until=until,
                 project_filter=project_filter, account_filter=account_filter,

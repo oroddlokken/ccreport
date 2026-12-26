@@ -4,6 +4,8 @@
 
 ### Added
 
+- **Mistral Vibe v3.2.9 and newer reports new model calls through opt-in hooks.** The collector stores only identity, model, finish reason and token usage. Reports stay on this machine.
+- **Earlier Mistral Vibe sessions are imported from retained unified journals.** Replayed events count once, and previous cache entries survive journal rotation. Missing model evidence stays `unknown` and unpriced; rotated-away calls are not reconstructed. Server push, archive and `-A` pull remain unsupported.
 - **The server dashboard has a Today panel at the top**, with today's spend against your average day, the spend by hour, the top projects and the running limits.
 - **Drag across days on the server dashboard's Daily chart to filter the whole page to them.** The total, accounts, tiles and breakdown tables then cover only those days. The dates are in the URL, so you can reload or share the page, and links to a project, model, account or machine keep them. "Clear selection" or a double-click goes back to the full range.
 - **The server has a year breakdown and a page for each year**, such as `/year/2026`. The current year's plan cost is counted to the end of this month.
@@ -17,6 +19,7 @@
 
 ### Changed
 
+- **Vibe import notes print only with `--debug`.** Normal reports omit them; other tools' import notes and unrelated Python warnings are unchanged.
 - **`ccreport wrapped -A` ranks Top models across all your machines**, and the other `-A` reports name the models that the other machines used. Update the server first, then the machines: an updated machine stops pushing to a server that is not updated, and its first pull afterwards fetches the models.
 - **`ccreport model -A` includes your other machines**, and its total matches the other `-A` reports. With `--json`, each entry has `pulled` and its number of `calls`.
 - **Day, week, month and year tables are newest first**, and a breakdown with a single row is now a link under the total.

@@ -1,6 +1,6 @@
 """What an install ships, and how the wrappers find the package inside one.
 
-A wheel has the two console scripts and the four shell wrappers; a checkout
+A wheel has its console scripts and the four shell wrappers; a checkout
 has the wrappers in bin/. Each test here fails on the drift that would
 leave a Homebrew install with no way to reach the status line.
 """
@@ -24,7 +24,9 @@ PYPROJECT = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
 class TestEntryPoints:
     """The commands a wheel install puts on PATH."""
 
-    @pytest.mark.parametrize("name", ["ccreport", "ccu", "ccreport-statusline", "ccreport-quota-guard"])
+    @pytest.mark.parametrize(
+        "name", ["ccreport", "ccu", "ccreport-statusline", "ccreport-quota-guard", "ccreport-vibe-hook"],
+    )
     def test_the_console_script_resolves_to_a_callable(self, name):
         target = PYPROJECT["project"]["scripts"][name]
         module, _, attr = target.partition(":")

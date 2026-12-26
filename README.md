@@ -1,14 +1,17 @@
 # ccreport
 
-Token usage and cost reporting for Claude Code, Codex and OpenCode, plus a Claude Code
-quota dashboard and status line: three commands over one cache.
+Token usage and cost reporting for Claude Code, Codex, OpenCode and Mistral Vibe,
+plus a Claude Code quota dashboard and status line over the same cache.
 
 `ccreport` and the status line work off the JSONL session logs Claude Code
 already writes under `~/.claude/projects/` (or `~/.config/claude/projects/`).
 The reports also read Codex rollouts under `$CODEX_HOME/sessions/` and
 `$CODEX_HOME/archived_sessions/`; `CODEX_HOME` defaults to `~/.codex`.
 OpenCode reports read its local SQLite database under
-`$XDG_DATA_HOME/opencode/` (default `~/.local/share/opencode/`).
+`$XDG_DATA_HOME/opencode/` (default `~/.local/share/opencode/`). Mistral Vibe
+reports read retained journals under `$VIBE_HOME/logs/session/unified/` and
+opt-in hook events under `$XDG_DATA_HOME/ccreport/vibe-hook/` (default
+`~/.local/share/ccreport/vibe-hook/`).
 
 ## Install
 
@@ -16,10 +19,11 @@ OpenCode reports read its local SQLite database under
 brew install oroddlokken/tap/ccreport
 ```
 
-That puts `ccreport`, `ccu`, `ccreport-statusline` and `ccreport-quota-guard`
-on `PATH`. The four shell wrappers `settings.json` points at ship beside the
-package rather than on `PATH`, because a hook takes a path and not a command;
-`ccreport scripts` prints them, one per line, the status line's first.
+That puts `ccreport`, `ccu`, `ccreport-statusline`, `ccreport-quota-guard` and
+`ccreport-vibe-hook` on `PATH`. The four shell wrappers `settings.json` points at
+ship beside the package rather than on `PATH`, because Claude Code's
+`settings.json` takes a path and not a command; `ccreport scripts` prints them,
+one per line, the status line's first.
 
 Every `/path/to/ccreport/bin/...` below is one of those lines on a wheel
 install and the checkout's own `bin/` otherwise. Editing the modules wants a
@@ -210,6 +214,7 @@ ccreport project --limit 10
 ccreport session --limit 10
 ccreport model --tool codex                 # model, tokens and API value
 ccreport model --tool opencode              # OpenCode models and token usage
+ccreport model --tool vibe                  # Mistral Vibe models and token usage
 ccreport tool                              # totals by tool
 ccreport daily --tool claude                # select one tool
 ccreport --tool codex --json                # local calls, including reasoning metadata
@@ -309,14 +314,100 @@ not available. Import diagnostics appear as short notes after the report;
 `--tool` limits those notes to the selected tool. JSON stdout stays machine-readable.
 See the [OpenCode calculation notes](docs/calculation-reference.md#12-opencode-usage).
 
+### Mistral Vibe (v3.2.9 and newer)
+
+Mistral Vibe support reads retained v3.2.9+ journal history and opt-in hook
+events for new model calls after setup. It does not import Vibe 2.x or legacy
+formats. Add both hooks to `~/.vibe/hooks.toml` (or `$VIBE_HOME/hooks.toml`):
+
+```toml
+[[hooks]]
+name = "ccreport-pre-llm"
+type = "pre_llm"
+command = "ccreport-vibe-hook"
+
+[[hooks]]
+name = "ccreport-post-llm"
+type = "post_llm"
+command = "ccreport-vibe-hook"
+```
+
+Restart Vibe or start a new session after editing the file.
+`ccreport-vibe-hook` must be on `PATH`; Homebrew and `uv tool install .` both
+install it.
+
+The command appends one minimal JSONL event per hook call to a file per session
+under `~/.local/share/ccreport/vibe-hook/` (`$XDG_DATA_HOME` changes the root).
+Directories are mode 0700 and files 0600. It stores session, parent session,
+turn and agent IDs, cwd, model, finish reason, token counts and collector
+receipt time. It does not store the transcript path, response text, tool calls,
+prompts or tool inputs. Expected payload and I/O errors go to `errors.log` in
+that directory and still exit zero without stdout.
+
+Normal reports do not print Vibe import notes. `--debug` prints them to stderr;
+other tools' import notes are unchanged.
+
+On the next `ccreport` run, `vibe_scan.py` pairs each post event with the pre
+event for the same session, parent, turn, agent and cwd. Several calls in one
+turn are supported. A post event's line number is its stable call identity, so
+appending after a restart does not renumber earlier calls. Immediate duplicate
+post deliveries count once. An unmatched or ambiguous post keeps its tokens
+with model `unknown` and produces an import note; a post without usage is
+skipped with a note. A partial final line is ignored on read and truncated
+before the next append. A malformed complete line leaves the file's previous
+cached records intact.
+
+Vibe supplies no call ID or event timestamp in these hook payloads. Pairing
+assumes events arrive in call order within each session file. The collector's
+receipt time stamps the call, so local-day and pricing-effective-date
+attribution are approximate. Do not rotate or truncate the collector files;
+append only.
+
+Earlier sessions are read automatically when `vibe` is enabled, from
+`$VIBE_HOME/logs/session/unified/` (default `~/.vibe/logs/session/unified/`).
+`vibe_history.py` uses the `core_input` completion event for each call's action
+ID, usage and Unix-millisecond timestamp; the matching `action_result` is
+checked but not counted twice. Changed sessions are merged with their previous
+cache entries, so journal rotation does not erase calls already imported.
+Cumulative session totals are used only for coverage notes: missing or rotated
+segments produce a warning rather than reconstructed calls.
+
+Historical model attribution uses an explicit completion model or a
+`model_change` checkpoint. Checkpoint-derived attribution is inferred and
+noted; calls without that evidence remain `unknown`. Session metadata's
+current model is not treated as proof of every earlier call's model. An
+`action_result` without its core completion is skipped with a note because it
+has no trustworthy call timestamp.
+
+For a session with hook events, journal calls before the first `pre_llm`
+receipt are imported and later calls are left to the hook collector. This
+conservative cutoff avoids guessing whether identical calls overlap. A
+post-only collector, or a post event before the first pre event, makes the
+history unit unreadable with a note instead of risking a double count. Keep
+collector files append-only so this boundary remains recoverable.
+
+The historical reader projects only IDs, cwd, model evidence, timestamps and
+token counts from journal metadata. Response parts, tool contents, prompts and
+transcript contents are not written to ccreport's cache.
+
+Cached input and cache writes stay separate from ordinary input, and reasoning
+stays included in output once. Models without a verified price remain
+`unpriced`. Accounts appear as `Mistral Vibe – unknown account`; no login or
+credential is used to invent one. These records stay local: push/server ingest,
+merged server reports, archive and `-A` pull are not supported for Vibe.
+Request-speed ranges are also unavailable. The status line, `ccu`,
+quota guard and `limits` continue to use Claude Code data only.
+
+See the [Mistral Vibe calculation notes](docs/calculation-reference.md#15-mistral-vibe-usage).
+
 ### Leaving a tool out
 
 `sources` in `~/.config/ccreport/ccreport.toml` names the tools this machine
-reads. Unset, it is all three; Claude Code is always on whether it is listed or
+reads. Unset, it is all four; Claude Code is always on whether it is listed or
 not:
 
 ```toml
-sources = ["claude"]            # no Codex, no OpenCode
+sources = ["claude"]            # no Codex, no OpenCode, no Mistral Vibe
 ```
 
 A tool left out is not looked for, so its logs are not parsed, and every report
@@ -404,7 +495,9 @@ is the bridge gateway rather than loopback, so the default answers every page
 included) is the server's half of `sources`. Ingest skips every file from
 any other tool and acknowledges it, so a client that still sends one does not
 retry it. The rows an earlier push stored stay in the database and drop out of
-every page and report until the name is put back.
+every page and report until the name is put back. Mistral Vibe collection and
+historical import are local-only; server ingest and merged Vibe reports are not
+supported.
 
 ## Install from a checkout
 
@@ -456,12 +549,15 @@ check: the stored tag is tied to the version it was compared against.
 |---|---|
 | `~/.local/share/ccreport/cache.db` | Parsed records, costs, usage row, rate-limit samples |
 | `~/.local/share/ccreport/snapshots/` | One daily copy of the above, 14 kept |
+| `~/.local/share/ccreport/vibe-hook/` | Opt-in Mistral Vibe hook events and collector diagnostics |
+| `~/.vibe/logs/session/unified/` | Retained Mistral Vibe journal history, read-only |
 | `~/.config/ccreport/ccreport.toml` | Optional `repo_roots` for project grouping, `sources` for which tools to read |
 
 Not `~/.cache`, despite the file's name: the archive, the account log, the
 rate-limit samples and the push watermarks are not rebuildable from the session
 logs, and a cleanup sweep over `~/.cache` would take them. `XDG_DATA_HOME`
-overrides the first two paths, `XDG_CONFIG_HOME` the third.
+overrides the ccreport paths, `VIBE_HOME` the Vibe journal root, and
+`XDG_CONFIG_HOME` the config path.
 
 ## Development
 
