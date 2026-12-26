@@ -370,6 +370,21 @@ class TestOneWindowsPage:
                     dashboard.breakdown(per_record, "model", 1.0)])
 
 
+class TestTheWindowsModelTable:
+    def test_output_follows_the_total_and_the_page_explains_the_total(self, client):
+        body = client.get(_window_url(client.get("/limits").text)).text
+        table = next(t for t in body.split("<table")[1:] if ">model</th>" in t)
+        heads = [part.split("</th>")[0].split(">")[-1] for part in table.split("<th ")[1:]]
+        assert heads == ["model", "Cost", "Share", "Total tokens", "Output tokens", "Calls"]
+        record = sf.record()
+        total = 2 * sum(record[name] for name in (
+            "input_tokens", "output_tokens", "cache_create", "cache_read"))
+        # Two machines pushed one record each.
+        assert re.findall(r'data-int="(\d+)"', table) == [
+            str(total), str(2 * record["output_tokens"]), "2"]
+        assert body.count("Total tokens are input, output, cache writes and cache reads.") == 1
+
+
 class TestTheMerge:
     def test_two_accounts_resetting_together_stay_apart(self, app):
         """The quota is the account's; a shared minute is not a shared window."""

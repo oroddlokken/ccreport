@@ -15,7 +15,8 @@
     <tr>
       <th scope="col">{{ name }}</th><th scope="col" class="num">Cost</th>
       {% if planned %}<th scope="col" class="num">Plan</th><th scope="col" class="num">vs plan</th>{% endif %}
-      <th scope="col" class="num">Share</th><th scope="col" class="num">Tokens</th>
+      <th scope="col" class="num">Share</th><th scope="col" class="num">Total tokens</th>
+      <th scope="col" class="num">Output tokens</th>
       <th scope="col" class="num">Calls</th>
     </tr>
   </thead>
@@ -37,10 +38,11 @@
       {% endif %}
       <td class="num">{{ (row.share * 100) | round(1) }}%</td>
       <td class="num" data-int="{{ row.tokens }}">{{ "{:,}".format(row.tokens) }}</td>
+      <td class="num" data-int="{{ row.output }}">{{ "{:,}".format(row.output) }}</td>
       <td class="num" data-int="{{ row.calls }}">{{ "{:,}".format(row.calls) }}</td>
     </tr>
     {% else %}
-    <tr><td colspan="{{ 7 if planned else 5 }}" class="dim">Nothing in this range.</td></tr>
+    <tr><td colspan="{{ 8 if planned else 6 }}" class="dim">Nothing in this range.</td></tr>
     {% endfor %}
   </tbody>
 </table>

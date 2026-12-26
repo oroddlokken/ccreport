@@ -98,6 +98,7 @@
       {% endfor %}
     </span>
   </div>
+  {% include "_tokens_hint.html" %}
   {% for name in dimensions %}
   <div class="breakdown-clip" data-dimension="{{ name }}" {% if name != dimension %}hidden{% endif %}>
   {% with name = name, rows = view.breakdowns[name], days = view.days %}

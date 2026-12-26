@@ -275,6 +275,46 @@ class TestTiles:
         assert view.total_cost == 0.0
 
 
+class TestOutputTokensColumn:
+    HINT = "Total tokens are input, output, cache writes and cache reads."
+
+    @pytest.fixture
+    def app(self, tmp_path):
+        """Two projects, one with two calls, whose totals are mostly cache reads."""
+        app = create_app(sf.config(tmp_path))
+        records = [
+            _rec(day, "work", project=project, input_tokens=10, output_tokens=output,
+                 cache_create=20, cache_read=1_000_000)
+            for day, project, output in ((1, "projA", 1_111), (2, "projA", 2_222), (3, "projB", 44))
+        ]
+        resp = TestClient(app).post("/v1/ingest", json=sf.batch(records),
+                                    headers=sf.auth(sf.mint_for(app)))
+        assert all(f["status"] == "accepted" for f in resp.json()["files"]), resp.json()
+        return app
+
+    def test_a_row_sums_its_output_beside_the_total(self, app):
+        rows = {row["key"]: row for row in _view(app).breakdowns["project"]}
+        assert (rows["projA"]["output"], rows["projA"]["tokens"]) == (3_333, 2_003_393)
+        assert (rows["projB"]["output"], rows["projB"]["tokens"]) == (44, 1_000_074)
+
+    def test_every_dimension_sums_the_same_output(self, app):
+        for name, rows in _view(app).breakdowns.items():
+            assert sum(row["output"] for row in rows) == 3_377, name
+
+    @pytest.mark.parametrize("path", ["/?days=30&by=project", "/account/work@example.net?days=30"])
+    def test_the_column_follows_the_total_and_the_page_explains_it_once(self, client, path):
+        body = client.get(path).text
+        table = next(t for t in body.split("<table")[1:] if ">project</th>" in t)
+        heads = [part.split("</th>")[0].split(">")[-1] for part in table.split("<th ")[1:]]
+        assert heads == ["project", "Cost", "Share", "Total tokens", "Output tokens", "Calls"]
+        total, output = table.index('data-int="2003393"'), table.index('data-int="3333"')
+        assert total < output
+        assert body.count(self.HINT) == 1
+
+    def test_a_page_with_only_empty_tables_has_no_explanation(self, client):
+        assert self.HINT not in client.get("/day/2019-03-05").text
+
+
 class TestRedactedProjects:
     def _redacted(self, tmp_path, count=2):
         """A machine that opted nothing in: *count* records, all identity stripped."""
@@ -1252,7 +1292,7 @@ class TestIdlePeriodStillLinksOutward:
         assert [row["key"] for row in rows["week"]] == ["2019-03-04"]
         assert [row["key"] for row in rows["month"]] == ["2019-03"]
         assert rows["month"][0] == {
-            "key": "2019-03", "cost": 0.0, "tokens": 0, "share": 0.0, "calls": 0,
+            "key": "2019-03", "cost": 0.0, "tokens": 0, "output": 0, "share": 0.0, "calls": 0,
         }
 
     def test_the_other_dimensions_stay_empty(self, app):
