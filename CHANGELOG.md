@@ -12,6 +12,7 @@
 - **Limits shows the windows running now as tiles**, with how full each one is and when it resets.
 - **The server's project list has a filter field.**
 - **The Speed page can be filtered by account and project.** The filter is in the URL and the range links keep it.
+- **The server dashboard's breakdown tables and a limit window's model table have an Output tokens column.** The Tokens column is now called Total tokens, and a line above the tables says what it contains.
 - **A machine's page has a Retire button** that revokes all its tokens and keeps its records.
 
 ### Changed

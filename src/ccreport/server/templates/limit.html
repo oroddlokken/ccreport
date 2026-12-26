@@ -44,12 +44,14 @@
 
 <section>
   <div class="chart-head"><h2>By model</h2></div>
+  {% if view.breakdown %}{% include "_tokens_hint.html" %}{% endif %}
   <div class="table-clip">
   <table class="breakdown">
     <thead>
       <tr>
         <th scope="col">model</th><th scope="col" class="num">Cost</th>
-        <th scope="col" class="num">Share</th><th scope="col" class="num">Tokens</th>
+        <th scope="col" class="num">Share</th><th scope="col" class="num">Total tokens</th>
+        <th scope="col" class="num">Output tokens</th>
         <th scope="col" class="num">Calls</th>
       </tr>
     </thead>
@@ -60,10 +62,11 @@
         <td class="num" data-usd="{{ entry.cost }}">{{ "${:,.2f}".format(entry.cost) }}</td>
         <td class="num">{{ (entry.share * 100) | round(1) }}%</td>
         <td class="num" data-int="{{ entry.tokens }}">{{ "{:,}".format(entry.tokens) }}</td>
+        <td class="num" data-int="{{ entry.output }}">{{ "{:,}".format(entry.output) }}</td>
         <td class="num" data-int="{{ entry.calls }}">{{ "{:,}".format(entry.calls) }}</td>
       </tr>
       {% else %}
-      <tr><td colspan="5" class="dim">No record covers this window's span.</td></tr>
+      <tr><td colspan="6" class="dim">No record covers this window's span.</td></tr>
       {% endfor %}
     </tbody>
   </table>

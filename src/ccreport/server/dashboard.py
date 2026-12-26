@@ -236,7 +236,7 @@ def chosen_span(conn, first: str, last: str, now: datetime | None = None) -> tup
 
 def _period_stub(key: str) -> dict:
     """A breakdown row for a wider period this page folded no records into."""
-    return {"key": key, "cost": 0.0, "tokens": 0, "share": 0.0, "calls": 0}
+    return {"key": key, "cost": 0.0, "tokens": 0, "output": 0, "share": 0.0, "calls": 0}
 
 
 @dataclass
@@ -673,7 +673,7 @@ def _charts(merged: list[reports.MergedRecord], axis: list[str], position_of,
 
 def breakdown(merged: list[reports.MergedRecord], dimension: str,
                total_cost: float, nok: aggregate.NokCtx | None = None) -> list[dict]:
-    """One dimension's rows: cost, share and tokens.
+    """One dimension's rows: cost, share, total tokens and output tokens.
 
     Priciest first, and a period newest first: by cost, the months of a year run
     08, 07, 04 and no trend can be read off them.
@@ -702,6 +702,7 @@ def breakdown(merged: list[reports.MergedRecord], dimension: str,
             "key": key,
             "cost": bucket.cost,
             "tokens": bucket.tokens.total,
+            "output": bucket.tokens.output,
             "share": (bucket.cost / total_cost) if total_cost > 0 else 0.0,
             "calls": bucket.count,
             **({"cost_nok": bucket.cost_nok} if nok is not None else {}),

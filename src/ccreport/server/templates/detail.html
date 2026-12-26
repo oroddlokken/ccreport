@@ -86,6 +86,7 @@
   {% endfor %}
 </section>
 
+{% for dimension in dimensions if dimension not in linked and view.breakdowns[dimension] %}{% if loop.first %}{% include "_tokens_hint.html" %}{% endif %}{% endfor %}
 {% for dimension in dimensions if dimension not in linked %}
 <section>
   <div class="chart-head"><h2>By {{ dimension }}</h2></div>
