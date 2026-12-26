@@ -126,7 +126,7 @@ class TestRangeBounds:
         assert end > NOW
 
     def test_each_toggle_bounds_the_query(self, app):
-        """The 7-day view must not carry what only the 90-day one covers."""
+        """The 7-day view must not contain what only the 90-day one covers."""
         assert _view(app, 7).total_cost < _view(app, 30).total_cost
         assert _view(app, 30).total_cost < _view(app, 90).total_cost
 
@@ -312,7 +312,7 @@ class TestRedactedProjects:
 
 
 class TestHidingRedactedSpend:
-    """The preference a browser carries: leave the stripped records out."""
+    """The preference a browser sends: leave the stripped records out."""
 
     def _mixed(self, tmp_path):
         """One named project and one stripped record, on one account."""
@@ -415,7 +415,7 @@ class TestTogglesInTheURL:
         assert 'href="/?days=0&by=machine&metric=tokens"' in body
 
     def test_neither_toggle_costs_a_build(self, app):
-        """They pick what shows; the view carries every breakdown and both series."""
+        """They pick what shows; the view has every breakdown and both series."""
         client = TestClient(app)
         client.get("/?by=project&metric=tokens")
         first = dashboard.cached_build(app.state.db, dashboard.DEFAULT_RANGE)

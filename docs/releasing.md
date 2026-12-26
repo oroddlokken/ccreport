@@ -14,7 +14,7 @@ the script checks out `release/v<version>` and returns you to the branch you sta
 An existing branch counts whether or not this clone has it. A remote-only branch is fetched,
 because branching off `main` instead forks a sibling commit no push can fast-forward.
 
-The tag goes out only after the branch push lands, and a rejected push deletes the local tag and
+The tag goes out only after the branch push succeeds, and a rejected push deletes the local tag and
 stops. `tests/test_release_prep.py` drives both paths against a bare local remote.
 
 Merging that pull request fires `.github/workflows/publish.yml`. It tags `vX.Y.Z`, builds the
@@ -25,13 +25,13 @@ body, pushes the server image to GHCR, and pushes a formula commit to the
 Run `just release-prep` only when the user names a version and asks for a release, and leave the
 merge to them. `just next` reports the candidate patch and minor versions and changes nothing.
 
-The branch name is load-bearing. `publish.yml` fires only for a merged pull request whose head
-branch starts with `release/v`; landing the same commits any other way publishes nothing.
+`publish.yml` reads the version from the branch name. It runs only for a merged pull request whose
+head branch starts with `release/v`; merging the same commits any other way publishes nothing.
 
 `publish.yml` and `ci.yml` both run `just lint-all`, the test suite and `just check-sdist`, and
 each sets up its own toolchain. A step added to
-one has to be added to the other, or the failure surfaces at release time, when the merge has
-already landed on `main`.
+one has to be added to the other, or the failure appears at release time, when the merge is
+already on `main`.
 
 ## Code that passed CI is not checked again
 
@@ -91,7 +91,7 @@ merge commit, and fails when it is on another commit.
 
 ## `just check-sdist` guards the tarball
 
-`scripts/check-sdist` fails a source distribution over 1 MiB or holding a top-level entry outside
+`scripts/check-sdist` fails a source distribution over 1 MiB or containing a top-level entry outside
 its allowlist. The include-list in `pyproject.toml` (`[tool.hatch.build.targets.sdist]`) is what
 keeps the tarball to `src/`, `docs/`, `bin/` and two files; nothing else notices that section
 being loosened, and `.dogcats/` and `assets/` are what it would sweep in.
@@ -112,6 +112,6 @@ The image's CMD is the one-worker, no-reload form. `docker-compose.yml` override
 `--reload` for `just docker-up`, and `tests/test_docker_image.py` fails if either side drifts.
 
 A checkout is still the other way in: `git pull` in it tracks `main`, and the wheel and sdist
-ride along on the GitHub Release as assets. Only a Homebrew install is told it is out of date —
+are attached to the GitHub Release as assets. Only a Homebrew install is told it is out of date —
 `statusline._render_update` names `brew upgrade` and there is no other upgrade route it can
 name.

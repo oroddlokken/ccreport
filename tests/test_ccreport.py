@@ -105,7 +105,7 @@ class TestKeep:
         assert seen == {"dk1"}
 
     def test_a_record_with_no_dedup_key_falls_back_to_its_content(self):
-        """Dk is NULL when the log carried no message id or requestId."""
+        """Dk is NULL when the log had no message id or requestId."""
         f = _filters()
         assert ccr._keep(_rec(dedup_key=None), **f) is True
         assert ccr._keep(_rec(dedup_key=None), **f) is False
@@ -120,7 +120,7 @@ class TestKeep:
         assert ccr._keep(chunk, **f) is True
 
     def test_a_zero_token_record_still_dedupes_on_its_message_id(self):
-        """<synthetic> rows carry no tokens but do carry an id."""
+        """<synthetic> rows have no tokens but do have an id."""
         f = _filters()
         empty = {"dedup_key": None, "model": "<synthetic>", "tokens": ccr.TokenCounts()}
         assert ccr._keep(_rec(**empty), **f) is True
@@ -151,7 +151,7 @@ def restore_console(monkeypatch):
     """Put ccr.console back after every test here, however a test replaced it.
 
     Several tests point the module console at a StringIO by plain assignment.
-    Left in place, every later test that reads output through capsys sees an
+    Left in place, every later test that reads output through capsys gets an
     empty string — test_push and test_speed in a serial run. monkeypatch records
     the console as it stands now and sets it back at teardown, which undoes a
     direct assignment as well as its own.
@@ -237,7 +237,7 @@ class TestLoadAllRecordsFiltersOrphans:
         )
         assert len(ccr.load_all_records()) == 2
 
-        # Claude Code purges the JSONL; the cache still holds its records.
+        # Claude Code purges the JSONL; the cache still has its records.
         live.unlink()
         orphaned = ccr.load_all_records()
         assert len(orphaned) == 2, "cached history should outlive its file"
@@ -347,7 +347,7 @@ class TestRollupRebuildReusesItsCallersWork:
 
     @pytest.fixture
     def corpus(self, loader):
-        # Well before _rollup_cutoff(), so the record lands in the rollup half.
+        # Well before _rollup_cutoff(), so the record is in the rollup half.
         _write_jsonl(
             loader / "a.jsonl",
             when="2026-01-15T12:00:00Z",
@@ -474,7 +474,7 @@ class TestSaveBatching:
 
 
 class _FlakyFile:
-    """A file that hands back *lines*, then dies mid-read like a bad disk."""
+    """A file that returns *lines*, then fails mid-read like a bad disk."""
 
     def __init__(self, lines: list[bytes]):
         self._lines = lines
@@ -492,7 +492,7 @@ class _FlakyFile:
 
 
 class TestPartialParseNeverOverwritesTheCache:
-    """A truncated parse saved over a complete cache entry is silent loss."""
+    """A truncated parse saved over a complete cache entry is data loss with no error."""
 
     def test_parse_jsonl_file_propagates_a_mid_file_read_error(
         self, loader, monkeypatch
@@ -597,7 +597,7 @@ class TestExplicitJsonNulls:
         assert cached["t"] == [0, 0, 0, 0]
 
     def test_a_null_record_does_not_take_its_file_down_with_it(self, loader):
-        """The good records in the same file must still land."""
+        """The good records in the same file must still be stored."""
         path = loader / "mixed.jsonl"
         good = json.dumps(
             {
@@ -637,7 +637,7 @@ class TestExplicitJsonNulls:
 
 
 class TestOverrideReachesPurgedHistory:
-    """Orphan records carry no repo and no cwd; only a name can reach them."""
+    """Orphan records have no repo and no cwd; only a name can reach them."""
 
     @staticmethod
     def _fn(monkeypatch, *rules):
@@ -689,7 +689,7 @@ class TestOverrideReachesPurgedHistory:
             ("name", "foo", "second"),
         )
         assert fn("github.com/org/foo", "/tmp/foo", "foo") == "first"
-        assert fn(None, None, "foo") == "first", "orphan lands where live rows land"
+        assert fn(None, None, "foo") == "first", "orphan gets the project live rows get"
 
         flipped = self._fn(
             monkeypatch,
@@ -816,7 +816,7 @@ class TestAggregationAndRows:
         first = ccr.record_cost(rec)
         assert first > 0
         assert ccr.record_cost(rec) == first
-        # cost_usd means "the log gave us this"; a computed cost must not land
+        # cost_usd means "the log gave us this"; a computed cost must not be stored
         # there, because that field is what gets written to the SQLite cache.
         assert rec.cost_usd is None
         assert "_cost" not in scan._serialize_records([rec])[0]
@@ -892,7 +892,7 @@ class TestAccountTimeline:
         assert at(2500.0) == "me@home.example"
 
     def test_the_lookup_is_zone_independent(self):
-        """The log holds epochs; a record's timestamp is aware, so both agree."""
+        """The log has epochs; a record's timestamp is aware, so both agree."""
         tl = _timeline((1000.0, "me@work.example", "Work AS"))
         oslo = dt.timezone(dt.timedelta(hours=2))
         assert tl.label_at(dt.datetime.fromtimestamp(1500.0, oslo)) == "me@work.example"
@@ -922,7 +922,7 @@ class TestAccountTimeline:
 
 
 class TestAccountTimelineTiers:
-    """The tier lookup rides the same events as the label lookup."""
+    """The tier lookup uses the same events as the label lookup."""
 
     def _tl(self, *events):
         """A timeline from (ts, user_tier, org_tier) triples."""
@@ -953,7 +953,7 @@ class TestAccountTimelineTiers:
         assert tl.tier_changes() == [2000.0]
 
     def test_every_change_is_listed_oldest_first(self):
-        """windows.observed_rebase picks among them; the log hands over all of them."""
+        """windows.observed_rebase picks among them; the log returns all of them."""
         tl = self._tl(
             (1000.0, None, "default_claude_max_20x"),
             (2000.0, None, "default_claude_max_5x"),
@@ -1001,7 +1001,7 @@ class TestAccountTimelineTiers:
         assert self._at(self._tl(), 1500.0) is None
 
     def test_a_later_event_with_no_tier_does_not_clear_the_one_before_it(self):
-        """Silence, not an observation that the account has no tier."""
+        """No reading, not an observation that the account has no tier."""
         tl = self._tl(
             (1000.0, None, "default_claude_max_20x"),
             (2000.0, None, None),
@@ -1948,8 +1948,8 @@ def _write_entries(path: Path, entries: list[dict]) -> None:
 def _rates_for(records) -> ccr.NokCtx:
     """A different rate for every Oslo date the corpus touches.
 
-    Different on purpose: a record converted under the wrong date then lands on
-    a visibly wrong number, which is what a rollup row carrying its own Oslo
+    Different on purpose: a record converted under the wrong date then gets
+    a visibly wrong number, which is what a rollup row with its own Oslo
     date exists to prevent.
     """
     dates = sorted({ccr.record_oslo_date(r) for r in records})
@@ -2018,7 +2018,7 @@ def rollup_corpus(loader, monkeypatch):
         loader / "b-old.jsonl",
         [
             # The same message as a-old's, in another project: whichever copy dedup
-            # keeps decides which project the cost lands in.
+            # keeps decides which project the cost is counted in.
             _entry(day(40, 9), "sess-b", b, "old-1", "r1"),
             # sess-a again, between that session's first and last call of the day.
             # Its group starts later than a-old's but ends earlier, so the session
@@ -2109,7 +2109,7 @@ def rollup_corpus(loader, monkeypatch):
             "target": "ccr-projA",
         }
     ]
-    # list() per call so appending a rule changes what the fingerprint sees.
+    # list() per call so appending a rule changes what the fingerprint reads.
     monkeypatch.setattr(cache_db, "get_project_overrides", lambda: list(rules))
 
     ccr.load_all_records()  # caches the file about to be purged
@@ -2147,7 +2147,7 @@ class TestRollupParity:
         served = ccr.load_all_records(use_rollups=True)
         stored = {row[1] for row in cache_db.load_ccreport_rollups()}
         assert {r.oslo_date.isoformat() for r in served if r.oslo_date} == stored
-        # Live records derive theirs; carrying one would be the wrong answer
+        # Live records derive theirs; storing one would be the wrong answer
         # the moment the record cache was written in another zone.
         assert all(r.count == 1 for r in served if r.oslo_date is None)
 
@@ -2195,7 +2195,7 @@ class TestRollupParityOfRows:
         assert got == expected
 
     def test_the_session_last_activity_survives_the_rollup(self, rollup_corpus):
-        """A rollup row carries its group's newest timestamp, which is that column."""
+        """A rollup row has its group's newest timestamp, which is that column."""
         full = ccr.load_all_records()
         rates = _rates_for(full)
         ccr.load_all_records(use_rollups=True)
@@ -2554,7 +2554,7 @@ class TestWindowInstances:
         assert _instances()[0].peak == 88.4
 
     def test_the_fill_time_runs_to_the_peak_and_not_past_it(self):
-        """Hours spent sitting at the peak are plateau, not fill."""
+        """Hours spent at the peak are plateau, not fill."""
         _seed_samples("session", _W1_RESET, _W1_START, [2.0, 61.0, 61.0, 61.0])
         inst = _instances()[0]
         assert inst.fill_s == 3600.0
@@ -2807,7 +2807,7 @@ class TestObservedRebase:
 
 
 class TestWindowBurn:
-    """How fast a window filled, and where that rate lands it by reset time."""
+    """How fast a window filled, and the percentage that rate gives at reset time."""
 
     def test_the_rate_is_the_rise_over_the_fill_span(self):
         _seed_samples("session", _W1_RESET, _W1_START, [10.0, 20.0, 40.0])
@@ -3091,7 +3091,7 @@ class TestExtraIndex:
         assert self._spent(points, "2026-06-15T09:00", "2026-06-15T13:00") is None
 
     def test_a_series_starting_at_zero_inside_the_range_is_its_own_baseline(self):
-        """Nothing can sit behind a cumulative $0.00."""
+        """Nothing can come before a cumulative $0.00."""
         points = [("2026-06-15T09:30", 0.0), ("2026-06-15T12:00", 8.0)]
         assert self._spent(points, "2026-06-15T09:00", "2026-06-15T13:00") == 8.0
 
@@ -3381,7 +3381,7 @@ class TestCmdLimits:
 
     SENTINEL = 9_999_999_999.0
     """The placeholder resets_at Claude Code sent on stdin; rows written before
-    the lookahead check carry it.
+    the lookahead check have it.
     """
 
     def _seed_sentinel(self):
@@ -3418,7 +3418,7 @@ class TestCmdLimits:
     def test_a_window_this_report_has_no_label_for_still_shows_up(
         self, capsys, monkeypatch
     ):
-        """The writer's window list lives elsewhere; drift must not lose history."""
+        """The writer's window list is defined elsewhere; drift must not lose history."""
         buf = io.StringIO()
         monkeypatch.setattr(ccr, "console", Console(file=buf, width=200, no_color=True))
         self._account()
@@ -3444,7 +3444,7 @@ class TestCmdLimits:
 
 
 class TestLimitsUntiered:
-    """A window sampled before the account log carried a tier reaches --json only."""
+    """A window sampled before the account log had a tier is in --json only."""
 
     @pytest.fixture(autouse=True)
     def _corpus_stub(self, monkeypatch):
@@ -3618,7 +3618,7 @@ class TestLimitsRendering:
     def test_the_scoped_table_drops_extra_rather_than_ellipsize_everything(
         self, monkeypatch
     ):
-        """Its Model column is one the other three do not carry."""
+        """Its Model column is one the other three do not have."""
         _seed_samples(
             "scoped", _W1_RESET, _W1_START, [10.0, 30.0],
             model="claude-fable-5", source="api",

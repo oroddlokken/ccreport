@@ -73,7 +73,7 @@ def enabled_sources() -> frozenset[str]:
 
     No file or no key is every tool. A source left out is never discovered, so
     its logs are not parsed, and every report and push leaves out the rows the
-    cache already holds for it — hidden rather than deleted, so putting the name
+    cache already has for it — hidden rather than deleted, so putting the name
     back restores history whose logs have since rotated away.
 
     Read per call rather than cached: a report calls it a handful of times and

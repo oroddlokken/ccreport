@@ -12,7 +12,7 @@ document.addEventListener("DOMContentLoaded", function () {
     return cell.matches("[" + attr + "]") ? cell : cell.querySelector("[" + attr + "]");
   }
 
-  // null for a blank cell, a number where one was carried or parsed, the
+  // null for a blank cell, a number where the cell has one or its text parses as one, the
   // trimmed text otherwise.
   function value(cell) {
     for (const attr of NUMERIC) {
@@ -43,7 +43,7 @@ document.addEventListener("DOMContentLoaded", function () {
   }
 
   function sortable(rows, index) {
-    // An actions column holds a form per row; sorting it would order the rows
+    // An actions column has a form per row; sorting it would order the rows
     // by nothing the reader can see.
     return rows.every((row) => {
       const cell = row.cells[index];
@@ -83,7 +83,7 @@ document.addEventListener("DOMContentLoaded", function () {
         rows.sort((x, y) => {
           const a = keys.get(x);
           const b = keys.get(y);
-          // Blanks sit at the end whichever way the column points; a row with
+          // Blanks are at the end whichever way the column points; a row with
           // no value is not the smallest one.
           if (a === null || b === null) return a === b ? 0 : a === null ? 1 : -1;
           return factor * compare(a, b, numeric);

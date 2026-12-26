@@ -190,7 +190,7 @@ def test_bad_diagnostic_file_is_ignored(contents):
 
 
 def test_diagnostics_write_failure_does_not_fail_report(monkeypatch):
-    # A parent that is a file cannot hold a diagnostic file.
+    # A parent that is a file cannot contain a diagnostic file.
     cache_db.DB_PATH.parent.joinpath("blocked").write_text("file")
     monkeypatch.setattr(cache_db, "DB_PATH", cache_db.DB_PATH.parent / "blocked" / "cache.db")
     with startup.ReportRun() as run, startup.phase("discovery"):

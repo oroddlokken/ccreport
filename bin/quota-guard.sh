@@ -17,13 +17,13 @@ PY="$REPO/.venv/bin/python"
 
 # Two layouts. A checkout has this file in bin/ beside src/, with the project
 # venv beside both; a wheel install has it in the package's own scripts/ dir,
-# where the import root is the directory holding the package.
+# where the import root is the directory containing the package.
 if [[ ! -d "$SRC/ccreport" ]]; then
   SRC="$REPO/.."
   # The interpreter that owns the package, at <prefix>/bin — three levels above
   # site-packages in a venv, and the walk covers lib64 and the flat layouts.
   PY=""
-  # The walk starts only from a directory that holds the package, because five
+  # The walk starts only from a directory that contains the package, because five
   # levels above a shallow path is /, whose python3 cannot import ccreport and
   # exits 1 into a hook that reads 1 as a block.
   if [[ -d "$SRC/ccreport" ]]; then

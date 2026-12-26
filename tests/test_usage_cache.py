@@ -1,6 +1,6 @@
 """Cache-DB behaviour the statusline render depends on.
 
-Kept out of test_cache_db.py deliberately: these are about what a render sees
+Kept out of test_cache_db.py deliberately: these are about what a render gets
 when the database is contended or a writer omits a column, not about the schema.
 """
 
@@ -55,7 +55,7 @@ class TestDbTimeout:
 
     @pytest.mark.parametrize("raw", ["", "soon", "0", "-5", "nan", "inf", "1e9"])
     def test_garbage_falls_back_to_the_default(self, monkeypatch, raw):
-        """Including values that would silently disable the wait entirely."""
+        """Including values that would disable the wait entirely with no error."""
         monkeypatch.setenv("CLAUDE_CACHE_DB_TIMEOUT", raw)
         assert cache_db._db_timeout() == 10.0
 

@@ -7,7 +7,7 @@
   const box = document.getElementById("chart");
   if (!box) return;
   if (!payload.days.length) {
-    // A silent hole under the Daily heading reads as broken; say why it is empty.
+    // An unexplained gap under the Daily heading reads as broken; say why it is empty.
     box.classList.add("dim");
     box.textContent = "Nothing in this range.";
     return;
@@ -39,14 +39,14 @@
   // on, the click stays local and only rewrites the address bar — which is what
   // a reload reads to open on the tab and series last clicked. The URL is built
   // from the current one rather than the link's href: the other toggle's hrefs
-  // still carry what the page was rendered with, and would undo this one.
+  // still have what the page was rendered with, and would undo this one.
   function remember(key, value) {
     const url = new URL(window.location.href);
     url.searchParams.set(key, value);
     history.replaceState(null, "", url.pathname + "?" + url.searchParams.toString());
     // The sibling links (ranges, Refresh, the other toggle group) were also
     // rendered with the old value; rewrite their hrefs so a later click
-    // carries this choice instead of reverting it.
+    // keeps this choice instead of reverting it.
     const kept = document.querySelector(`form.days input[name="${key}"]`);
     if (kept) kept.value = value;
     const owner = key === "metric" ? "metric" : "dimension";
@@ -150,7 +150,7 @@
     const money = (u, v) => (v == null ? "--" : usd.format(v));
     const count = (u, v) => (v == null ? "--" : new Intl.NumberFormat(CCREPORT_NUMBERS).format(v));
     const show = metric === "cost" ? money : count;
-    // Daily points carry no clock; uPlot's default would read "12:00am".
+    // Daily points have no clock time; uPlot's default would read "12:00am".
     const day = new Intl.DateTimeFormat(CCREPORT_LOCALE, { dateStyle: "medium" });
     const opts = {
       width: box.clientWidth || 640,

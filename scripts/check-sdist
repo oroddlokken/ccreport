@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Fails when the source distribution carries anything but the package, its
+# Fails when the source distribution contains anything but the package, its
 # wrappers and its docs. pyproject.toml's [tool.hatch.build.targets.sdist]
 # include-list is what keeps the tarball small, and nothing else catches that
 # section being loosened until the release has shipped.
 #
 # The entry check matters as much as the size one. hatchling reads the root
 # .gitignore alone, so a directory a tool gitignores from inside itself is
-# invisible to git status and still lands in the tarball.
+# invisible to git status and is still included in the tarball.
 
 MAX_BYTES=$((1024 * 1024))
 
@@ -105,6 +105,6 @@ fi
 ok "$(printf 'Top-level entries all expected (%s)' "$(printf '%s\n' "$entries" | wc -l | tr -d ' ')")"
 
 if ! printf '%s\n' "$members" | grep -qxF "$REQUIRED_MEMBER"; then
-    die "$REQUIRED_MEMBER is missing — the tarball holds no package."
+    die "$REQUIRED_MEMBER is missing — the tarball has no package."
 fi
 ok "Package present"

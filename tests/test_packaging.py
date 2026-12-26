@@ -1,7 +1,7 @@
 """What an install ships, and how the wrappers find the package inside one.
 
-A wheel carries the two console scripts and the four shell wrappers; a checkout
-carries the wrappers in bin/. Each test here fails on the drift that would
+A wheel has the two console scripts and the four shell wrappers; a checkout
+has the wrappers in bin/. Each test here fails on the drift that would
 leave a Homebrew install with no way to reach the status line.
 """
 

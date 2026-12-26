@@ -21,7 +21,7 @@ BREW = "/opt/homebrew/Cellar/ccreport/0.1.1/libexec/lib/python3.13/site-packages
 
 
 def _as_module(monkeypatch, directory: str):
-    """Point update_check at *directory* by moving where it thinks it lives."""
+    """Point update_check at *directory* by moving the path it resolves for itself."""
     monkeypatch.setattr(update_check, "__file__", f"{directory}/update_check.py")
 
 

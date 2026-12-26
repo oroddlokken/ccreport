@@ -92,7 +92,7 @@ def sample(**over) -> dict:
 
 
 def sample_batch(samples, *, label="Laptop") -> dict:
-    """A push carrying samples and no file, which is the ordinary shape."""
+    """A push with samples and no file, which is the ordinary shape."""
     return {"label": label, "client_version": "0.1.0", "files": [], "samples": samples}
 
 

@@ -35,7 +35,7 @@ def create_app(config: ServerConfig | None = None) -> FastAPI:
     app.state.config = config
     app.state.db = database = db.Database(config.db_path)
     # The server converts every client's records to NOK, so exchange.py's cache
-    # has to land in this database rather than in the operator's own client
+    # has to be stored in this database rather than in the operator's own client
     # cache. The walk-back and the negative cache stay exchange.py's.
     exchange.use_rate_store(db.RateStore(database))
 

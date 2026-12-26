@@ -53,7 +53,7 @@ class TestChainShape:
             migrations.head(chain, BASELINE)
 
     def test_a_repeated_version_is_refused(self):
-        """Two steps in one slot: the stamp carries the DB past both after one."""
+        """Two steps in one slot: the stamp moves the DB past both after one."""
         chain = (migrations.Step(6, "a"), migrations.Step(6, "b"))
         with pytest.raises(ValueError, match="out of order"):
             migrations.head(chain, BASELINE)
@@ -140,7 +140,7 @@ class TestApply:
     @pytest.mark.parametrize("isolation", [{"isolation_level": None}, {}])
     def test_both_connection_styles_work(self, tmp_path, isolation):
         """cache_db opens with sqlite3's implicit transactions and the server
-        without them; the explicit BEGIN here has to hold under either."""
+        without them; the explicit BEGIN here has to work under either."""
         path = tmp_path / "a.db"
         conn = _open(path, **isolation)
         assert _run(conn, (migrations.Step(6, "note", _add_note),), path) == 6
@@ -164,7 +164,7 @@ class TestAtomicity:
         assert not conn.execute("SELECT 1 FROM schema_migrations").fetchall()
 
     def test_a_later_step_keeps_what_an_earlier_one_did(self, tmp_path):
-        """Each step commits on its own, so a chain that dies halfway resumes
+        """Each step commits on its own, so a chain that stops halfway resumes
         from where it stopped rather than starting over."""
         def boom(_conn: sqlite3.Connection) -> None:
             raise RuntimeError("second")
@@ -206,11 +206,11 @@ class TestDrift:
 
     def test_a_step_edited_in_place_stops_the_next_run(self, tmp_path):
         """The version slot was rewritten rather than appended to: the stamp has
-        already carried the DB past it, so nothing would ever apply the edit."""
+        already moved the DB past it, so nothing would ever apply the edit."""
         path = tmp_path / "a.db"
         conn = _open(path)
         _run(conn, (migrations.Step(6, "note", _add_note),), path)
-        with pytest.raises(ValueError, match="no longer holds the code"):
+        with pytest.raises(ValueError, match="no longer has the code"):
             _run(
                 conn,
                 (migrations.Step(6, "note", _add_other_note), migrations.Step(7, "next")),
@@ -317,7 +317,7 @@ class TestLock:
 
 
 class TestWiring:
-    """Both databases derive their stamp from the chain instead of carrying one."""
+    """Both databases derive their stamp from the chain instead of defining one."""
 
     @pytest.mark.parametrize("module", [cache_db, server_db])
     def test_the_schema_version_is_the_chain_head(self, module):

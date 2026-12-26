@@ -15,7 +15,7 @@ concurrency:
 
 jobs:
   publish:
-    # The branch name is the version source, so commits landed any other way
+    # The branch name is the version source, so commits merged any other way
     # publish nothing.
     if: github.event.pull_request.merged == true && startsWith(github.head_ref, 'release/v')
     runs-on: ubuntu-latest

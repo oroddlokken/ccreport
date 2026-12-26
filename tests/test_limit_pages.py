@@ -128,7 +128,7 @@ def rebased(app):
     """A week window two machines watched, whose quota was rebased part-way.
 
     Laptop and Desk read the same quota a few minutes out of step, so the merged
-    series carries a one-point dip that is interleaving and not a rebase. Desk
+    series has a one-point dip that is interleaving and not a rebase. Desk
     stops reporting at the change, which is what the machine column has to
     notice.
 
@@ -197,7 +197,7 @@ class TestARebasedWindow:
     def test_each_stretch_is_priced_over_its_own_span(self, rebased):
         """The fixture bills one record three hours ago, inside the live stretch.
 
-        Folded, both curves would have carried it. Split, the stretch that ran
+        Folded, both curves would have included it. Split, the stretch that ran
         from eight hours ago to four covers no record and prices at nothing.
         """
         rows = {r.instance.stretch: r for r in self._week(rebased)}
@@ -396,7 +396,7 @@ class TestTheMerge:
 
 
 class TestCachedWindows:
-    """One build per range and one per window instance, until a push lands."""
+    """One build per range and one per window instance, until a push is stored."""
 
     @pytest.fixture(autouse=True)
     def empty_caches(self):

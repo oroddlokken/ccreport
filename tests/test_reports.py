@@ -1,7 +1,7 @@
-"""The aggregation split out of ccreport.py: its rows, and the output it feeds.
+"""The aggregation split out of ccreport.py: its rows, and the output built from them.
 
 Three things are asserted here. The row builders return the numbers they should
-when called directly. The tables they feed render exactly what the pre-split
+when called directly. The tables built from them render exactly what the pre-split
 code rendered — tests/golden/*.txt were captured from HEAD before the split, so
 a diff there means the split changed output. And the rollup path and the full
 record path produce the same rows, which the golden fixtures cannot show

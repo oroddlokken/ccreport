@@ -1,19 +1,19 @@
 """The remainder one machine is missing: what every *other* machine spent.
 
 A person on two machines reads a status-line cost line that is short by whatever
-the other machine spent, and this server already holds both halves. This module
+the other machine spent, and this server already has both halves. This module
 computes the half the asking machine does not have, and the ingest response
-carries it home.
+returns it.
 
 Two grains, because neither derives the other. A rolling window is sub-day and
 cannot be summed out of daily rows; a daily table cannot be summed out of
-windows that overlap. So the remainder travels as per-minute cost buckets, which
+windows that overlap. So the remainder is sent as per-minute cost buckets, which
 answer any rolling window the client asks for, and as one row per (machine, day,
 project, model) for the reports.
 
 The exclusion is by dedup identity, not by machine id alone. Dropping the asking
 machine's own rows is not enough: two machines sharing a synced home directory
-both pushed the same call, so what is left would still hold a copy of work the
+both pushed the same call, so what is left would still contain a copy of work the
 client is about to add itself.
 """
 
@@ -40,7 +40,7 @@ BUCKET_S = 60
 
 A minute, not a second: 30 days of minutes is 43k buckets per machine whatever
 the corpus, where seconds would grow with the call count. The cost is that a
-rolling window's trailing edge lands on the minute rather than on the second,
+rolling window's trailing edge is on the minute rather than on the second,
 which is a minute of one other machine's spend on a window measured in hours.
 """
 
@@ -96,7 +96,7 @@ is the ordinary dedup among what is left, so two *other* machines sharing a log
 contribute it once.
 
 A record with no dedup key is kept as it stands, as every other reader here
-keeps it: the log carried nothing to match it on.
+keeps it: the log had nothing to match it on.
 """
 
 
@@ -167,7 +167,7 @@ def cached_remainder(
 ) -> list[MachineRemainder]:
     """remainder(), recomputed only when the server's content or the day moved.
 
-    The bucket floor rides in the key alongside the content stamp. It is the
+    The bucket floor is in the key alongside the content stamp. It is the
     only part of the answer that depends on *now*, and rounding it to the hour
     is what lets a pull between pushes cost a stamp read: the client sums the
     buckets it is handed against its own instant, so an hour of extra buckets

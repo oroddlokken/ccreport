@@ -95,7 +95,7 @@ def repo_from_path(cwd: str) -> str | None:
     return None
 
 
-# Where a git worktree hangs off its checkout: a common layout for worktrees
+# Where a git worktree is relative to its checkout: a common layout for worktrees
 # kept inside the repo, and the one Claude Code's isolated subagents create. A worktree is
 # deleted when its branch merges, after which no git command can say whose it
 # was, so the path is the only witness left.
@@ -125,7 +125,7 @@ def claude_encode(path: str) -> str:
 def worktree_checkout(cwd: str) -> str | None:
     """The checkout a cwd under <repo>/.worktrees/ or <repo>/.claude/worktrees/ belongs to.
 
-    The outermost marker wins, so a worktree nested in a worktree still names
+    The outermost marker is used, so a worktree nested in a worktree still names
     the repo they all came from. None for a cwd outside both layouts.
     """
     padded = cwd.rstrip("/") + "/"
@@ -205,7 +205,7 @@ def name_for_cwd(cwd: str) -> str:
     scan.project_for_cwd prefers the git remote's repo basename and falls back
     to this; callers that cannot afford to shell out to git (the statusline
     runs this on every render) use it directly. The two agree whenever the
-    checkout sits under a repo root with the remote's own name, which is every
+    checkout is under a repo root with the remote's own name, which is every
     normal clone.
 
     A scratchpad stands for the directory it was made for, and a worktree under
@@ -235,17 +235,17 @@ def implied_name(kind: str, value: str) -> str | None:
 def build_override_fn() -> Resolver | None:
     """Compile the override table into a (repo, cwd, name) -> name function.
 
-    Rules apply in insertion order; first match wins. Returns None when there
+    Rules apply in insertion order; the first matching rule is used. Returns None when there
     are no rules so the hot loop pays nothing.
 
     A record with neither repo nor cwd is history whose source JSONL was purged
     before those columns existed, and no backfill can bring them back. Matching
-    remote and cwd_prefix rules on them alone would silently skip precisely the
-    rows that cannot be re-parsed, splitting a project in two. So for those
+    remote and cwd_prefix rules on them alone would skip precisely the
+    rows that cannot be re-parsed, splitting a project in two with no message. So for those
     records only, a remote or cwd_prefix rule also matches the project name its
     own source would have produced — the remote's repo basename, or the cwd's
-    repo/basename. The match sits at the rule's own position in the order, so an
-    orphan lands wherever the live records of the same project land, and live
+    repo/basename. The match is at the rule's own position in the order, so an
+    orphan gets the same name as the live records of the same project, and live
     records are unaffected either way.
 
     Still out of reach: an orphan whose cwd was a subdirectory of a cwd_prefix
@@ -291,7 +291,7 @@ def build_override_fn() -> Resolver | None:
 def record_project(rec: dict, resolve: Resolver | None) -> str:
     """The project a cached ccreport record belongs to, overrides applied.
 
-    *rec* is the compact dict shape cache_db hands back; *resolve* is one
+    *rec* is the compact dict shape cache_db returns; *resolve* is one
     build_override_fn() per computation, not one per record — the table is
     small but the record count is not.
     """

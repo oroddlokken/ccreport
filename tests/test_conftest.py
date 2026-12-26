@@ -1,7 +1,7 @@
 """Tests for the suite's own isolation fixtures.
 
-A fixture that silently stops working takes the tests it was protecting with
-it, and they go on passing on the machine that broke them.
+A fixture that stops working with no error leaves the tests it was protecting
+unprotected, and they go on passing on the machine that broke them.
 """
 
 from __future__ import annotations
@@ -65,7 +65,7 @@ class TestRateStoreIsolation:
     def test_an_app_moves_the_store_and_the_fixture_moves_it_back(self, tmp_path):
         """The leak this fixture repairs, reproduced inside one test.
 
-        A save through cache_db and a load through exchange landed in two
+        A save through cache_db and a load through exchange used two
         databases, so load_rates returned rows the test never wrote.
         """
         from ccreport import cache_db, exchange
@@ -84,7 +84,7 @@ class TestNetworkIsolation:
 
     BlockedNetworkError is imported as tests.conftest below, not as conftest: the
     directory is a package and the file is importable under both names, which
-    hands back two class objects that no `except` clause matches across.
+    returns two class objects that no `except` clause matches across.
     """
 
     def test_urlopen_is_gone(self):

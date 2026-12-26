@@ -1,8 +1,8 @@
 """Which Claude account a record billed to, from the account_events change log.
 
-A session JSONL names no account and Claude Code's config file holds only the
+A session JSONL names no account and Claude Code's config file contains only the
 current login, so this timeline is the only thing that can attribute a historic record.
-It lives apart from ccreport.py because the push client answers the same
+It is separate from ccreport.py because the push client answers the same
 question in a detached process, and importing the CLI there would pull rich
 into it.
 """
@@ -23,8 +23,8 @@ def _account_labels(events: list[dict]) -> list[str]:
     An email is the label, because that is what the person recognizes. The same
     address can bill through more than one organization — a work login and a
     personal one — and those are separate accounts that must not share a
-    bucket, so an email seen under more than one organization carries the
-    organization name too. An event with no email falls back to its uuid, which
+    bucket, so an email seen under more than one organization has the
+    organization name in its label too. An event with no email falls back to its uuid, which
     is the only field guaranteed to be there.
     """
     orgs: dict[str, set[str]] = defaultdict(set)
@@ -47,12 +47,12 @@ def _account_labels(events: list[dict]) -> list[str]:
 def _carried_tiers(events: list[dict]) -> list[str | None]:
     """Each event's effective tier, with an account's last reading carried forward.
 
-    An event whose tier columns are empty is silence, not an observation that
+    Empty tier columns mean that no reading was taken, not that
     the account has no tier: the columns arrived after the log did, Claude Code
     only refreshes the blob they come from on /login, and a plan change
     declared off a receipt records no reading at all. Letting one clear the
     tier would end every declared stretch at the next render that happened to
-    catch nothing.
+    read no tier.
 
     Carried within an account and never across one. Two logins on a machine are
     two entitlements, and the tier one of them was on says nothing about the
@@ -71,7 +71,7 @@ class AccountTimeline:
     """Which Claude account was signed in at a given moment, and on which tier.
 
     Built from the append-only account_events log the statusline writes. The
-    log holds wall-clock capture times as epoch seconds, and a record's
+    log has wall-clock capture times as epoch seconds, and a record's
     timestamp is timezone-aware, so both sides of the lookup compare as epochs
     and neither depends on the local zone.
     """

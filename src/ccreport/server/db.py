@@ -1,6 +1,6 @@
 """The merged SQLite database: schema, connections and the whole-file write.
 
-Separate from the client's cache.db on purpose, though both now sit in
+Separate from the client's cache.db on purpose, though both are now in
 ~/.local/share/ccreport: that one is per machine and mostly re-derivable from
 the JSONL logs beside it. This one is the only copy of what a laptop pushed
 before its logs were rotated away.
@@ -68,7 +68,7 @@ CREATE INDEX IF NOT EXISTS idx_tokens_machine ON machine_tokens(machine_id);
 --
 -- cost is NOT NULL and is what the server's own pricing.py computed, so a
 -- machine that has not pulled cannot write wrong money into the merged
--- history. log_cost keeps whatever cost the session log itself carried, so a
+-- history. log_cost keeps whatever cost the session log itself had, so a
 -- logged cost stays distinguishable from a computed one.
 --
 -- sid, project, cwd and repo are nullable where the client's are not: a
@@ -78,7 +78,7 @@ CREATE INDEX IF NOT EXISTS idx_tokens_machine ON machine_tokens(machine_id);
 -- No unique constraint on dk. Two machines sharing a synced home directory
 -- both keep their rows; reports collapse them by dedup key and attribute each
 -- to the machine that reported it first, which is how a synced log neither
--- double-counts nor silently erases one machine's contribution.
+-- double-counts nor erases one machine's contribution.
 --
 -- dup is that collapse, decided once at write time instead of per query: 1 on
 -- every row that is not the lowest id within its (account_uuid, source, dk), 0 on the
@@ -86,7 +86,7 @@ CREATE INDEX IF NOT EXISTS idx_tokens_machine ON machine_tokens(machine_id);
 -- 431,439 rows of 815,841 when the flag was added -- and each read used to
 -- rediscover which half by materialising 384,063 MIN(id) rows. Not in REC_COLS:
 -- nothing pushes it, `_reconcile_dup` derives it, and it is the only column
--- here a client never sees.
+-- here a client never receives.
 CREATE TABLE IF NOT EXISTS server_records (
     id            INTEGER PRIMARY KEY,
     machine_id    TEXT NOT NULL REFERENCES machines(machine_id) ON DELETE CASCADE,
@@ -136,7 +136,7 @@ CREATE TABLE IF NOT EXISTS server_records (
 CREATE INDEX IF NOT EXISTS idx_srec_account_dk ON server_records(account_uuid, dk);
 -- What account_overview and account_names ask for: the newest label an account
 -- pushed. Without it that scalar subquery reads every row of the account off
--- idx_srec_account_dk, which carries neither ts nor the label, and sorts them
+-- idx_srec_account_dk, which has neither ts nor the label, and sorts them
 -- in a temp b-tree to return one string -- 0.79s of a 2.13s page.
 CREATE INDEX IF NOT EXISTS idx_srec_acct_ts
     ON server_records(account_uuid, ts DESC, account_label);
@@ -176,7 +176,7 @@ CREATE INDEX IF NOT EXISTS idx_sturn_ts ON server_turns(ts);
 
 -- What each machine has already pushed, so a re-push of an unchanged file is a
 -- no-op and a re-push of a grown file replaces that file's rows. A request
--- carries whole files and never part of one, which is what makes replacing
+-- has whole files and never part of one, which is what makes replacing
 -- them wholesale correct.
 CREATE TABLE IF NOT EXISTS ingest_files (
     machine_id TEXT NOT NULL REFERENCES machines(machine_id) ON DELETE CASCADE,
@@ -188,7 +188,7 @@ CREATE TABLE IF NOT EXISTS ingest_files (
     PRIMARY KEY (machine_id, file_path)
 ) WITHOUT ROWID;
 
--- What this server calls an account. server_records.account_label holds the
+-- What this server calls an account. server_records.account_label is the
 -- login email the pushing machine stamped on, and a screenshot of the
 -- dashboard leaks it; an alias renames every view the server draws without
 -- rewriting a single stored record. An account with no row here renders as its
@@ -200,7 +200,7 @@ CREATE TABLE IF NOT EXISTS account_aliases (
 ) WITHOUT ROWID;
 
 -- Which plan an account was on, and from when. Declared off the billing
--- receipts rather than pushed: a record carries no tier, and a client that
+-- receipts rather than pushed: a record has no tier, and a client that
 -- learned to send one could only stamp the files it still has — the logs
 -- behind the older half have rotated away, and this table is the only copy of
 -- what they spent. So the timeline is typed in here once and every record
@@ -237,13 +237,13 @@ CREATE TABLE IF NOT EXISTS project_aliases (
 -- One machine's copy of its rate_limit_snapshots rows (cache_db.py). A window
 -- is the account's, not the machine's, so two laptops drawing on one quota push
 -- readings of the same window instance and the reports union them into one fill
--- curve — which is the whole point of holding them here rather than per machine.
+-- curve — which is the whole point of storing them here rather than per machine.
 --
 -- The account pair comes from the client, as a record's does: a sample names no
--- account, and the change log that attributes it lives on the machine.
+-- account, and the change log that attributes it is on the machine.
 --
 -- Keyed exactly as the client's table is, plus the machine: (window, ts) is
--- what the write gate holds one instance to ~100 rows under, so a re-push of a
+-- what the write gate limits one instance to ~100 rows by, so a re-push of a
 -- sample already stored replaces it with itself. model is not in the key
 -- because it is nullable, and the client has the same constraint.
 CREATE TABLE IF NOT EXISTS rate_limit_samples (
@@ -266,7 +266,7 @@ CREATE INDEX IF NOT EXISTS idx_rl_ts ON rate_limit_samples(ts);
 -- billing month, as one machine's status line read them. The only real money in
 -- a window report; everything else there is an API-price valuation.
 --
--- Never pruned, unlike the client's own copy, which write_usage_cache holds to
+-- Never pruned, unlike the client's own copy, which write_usage_cache prunes to
 -- 31 days. Past that this is the only copy there is, which makes the table a
 -- database rather than a cache of one — the same answer ccreport_archive gives
 -- on the client when the source is gone.
@@ -313,7 +313,7 @@ REC_COLS = (*_REC_SOURCE_COLS, *_REC_FIELD_COLS, *_REC_TOKEN_COLS, *REC_TIMING_C
             *_REC_CODEX_COLS, *_REC_PROVIDER_COLS, *_REC_PRICING_COLS)
 """Every transmitted record column, preserving existing tuple positions.
 
-The derived dup flag sits before appended source metadata in the physical
+The derived dup flag is before the appended source metadata in the physical
 table. INSERTs and SELECTs name these columns explicitly; tests assert the
 physical schema separately so migrations and fresh databases stay aligned.
 """
@@ -384,7 +384,7 @@ UPDATE server_records AS s
 """
 """One chunk of keys, re-flagged inside the write transaction a push holds.
 
-INDEXED BY holds the inner search on (account_uuid, source, dk); without it the planner
+INDEXED BY keeps the inner search on (account_uuid, source, dk); without it the planner
 searches idx_srec_acct_ts and reads the account's every row per chunk, since this
 database refuses ANALYZE and has no statistics to say otherwise -- 1.52s against
 0.37s for a 10,000-key file over 800,000 rows. The trailing comparison writes
@@ -397,14 +397,14 @@ wrote was a dirtied page and more WAL for a value that already stood.
 def _reconcile_dup(conn: sqlite3.Connection, keys: set[DedupKey]) -> None:
     """Re-decide the dedup flag for *keys* and nothing else.
 
-    The lowest surviving id within a key wins, which is the rule every report
+    The lowest surviving id within a key is the one kept, which is the rule every report
     read before the flag existed. Called with the keys a write touched, so the
     cost is the keys in one file rather than the table.
 
-    Both directions matter. Inserting a second copy of a call makes it a loser,
+    Both directions matter. Inserting a second copy of a call makes it a duplicate,
     because a new row's id is above every surviving one -- SQLite hands out
     max(id)+1, and a delete only frees ids above what is left. Deleting the
-    winner promotes whichever copy is next, which is why the caller collects the
+    kept copy promotes whichever copy is next, which is why the caller collects the
     keys of the rows it is about to delete before deleting them.
 
     A key whose every row is gone has no row in *w* and is skipped: there is
@@ -422,7 +422,7 @@ def reconcile_all_dup(conn: sqlite3.Connection) -> None:
 
     The whole-table form of `_reconcile_dup`, for the two callers that cannot
     name their keys cheaply: the migration that fills the column, and a machine
-    deletion, whose cascade can strip the winner from any key the machine ever
+    deletion, whose cascade can strip the kept copy from any key the machine ever
     pushed. Collecting those keys first would be hundreds of thousands of them
     and slower than this, which took 4.2s over 815,841 rows.
 
@@ -466,7 +466,7 @@ def reconcile_all_dup(conn: sqlite3.Connection) -> None:
 
 
 def _file_dedup_keys(conn: sqlite3.Connection, machine_id: str, file_path: str) -> set[DedupKey]:
-    """The dedup keys one machine's file currently holds rows for."""
+    """The dedup keys one machine's file currently has rows for."""
     return set(conn.execute(
         "SELECT DISTINCT account_uuid, source, dk FROM server_records "
         "WHERE machine_id = ? AND file_path = ? AND dk IS NOT NULL AND dk <> ''",
@@ -493,10 +493,10 @@ CREATE INDEX IF NOT EXISTS idx_srec_group ON server_records(
 """
 """The index every uncached build folds the corpus over.
 
-dup leads, so a report walks the surviving half and never sees the other one --
+dup leads, so a report walks the surviving half and never reads the other one --
 384,063 index entries instead of 815,841 on the database this was measured
 against. reports.GROUP_COLS follows in order, so SQLite walks the groups instead
-of sorting them into a temp b-tree, and behind those sit every column the
+of sorting them into a temp b-tree, and after those is every column the
 grouped query reads. dk and id are still among them: the dedup subquery is not
 gone, it is what a project- or machine-filtered read still uses, and it is
 answered off this index without leaving it.
@@ -678,8 +678,8 @@ class Database:
 MMAP_SIZE = 512 * 1024 * 1024
 """How much of the database each connection reads through a memory map.
 
-Enough to hold every index -- 388 MB of the 774 MB this was measured against,
-and where a report's reads land. It took the accounts page from 2.16s to 1.40s.
+Enough for every index -- 388 MB of the 774 MB this was measured against,
+and what a report reads. It took the accounts page from 2.16s to 1.40s.
 
 The page cache is deliberately left at SQLite's 2 MB default beside it. Raising
 that to 64 MB on top of the map bought 0.08s, and it is per connection where the
@@ -706,7 +706,7 @@ WAL_TRUNCATE_BYTES = 64 * 1024 * 1024
 """How large the WAL may grow before a checkpoint truncates it.
 
 The automatic checkpoint copies pages back but never shortens the file, and the
-server's connections are long-lived, so a reader is holding the WAL open often
+server's connections are long-lived, so a reader is keeping the WAL open often
 enough that it is rarely reset either: it reached 204 MB against a 774 MB
 database, all of it already checkpointed. Truncation needs a moment with no
 reader, which is why it is attempted after an ingest and its failure ignored.
@@ -717,7 +717,7 @@ def truncate_wal(conn: sqlite3.Connection, path: Path) -> bool:
     """Shorten an oversized WAL, and say whether it went.
 
     False covers both halves of "not now": under the threshold, or a reader
-    holding the file open so the checkpoint could not reset it. Neither is worth
+    keeping the file open so the checkpoint could not reset it. Neither is worth
     reporting -- the next ingest asks again, and the WAL is correct at any size.
     """
     wal = path.with_name(path.name + "-wal")
@@ -743,7 +743,7 @@ def connect(path: Path) -> sqlite3.Connection:
     """Open *path*, creating the schema when this build has not stamped it yet."""
     path.parent.mkdir(parents=True, exist_ok=True)
     # isolation_level=None turns off the implicit BEGIN sqlite3 otherwise opens
-    # before a DML statement and holds until commit(). The whole-file write
+    # before a DML statement and keeps open until commit(). The whole-file write
     # below issues its own BEGIN IMMEDIATE, and an implicit transaction already
     # in progress makes that a "cannot start a transaction within a
     # transaction" error the moment anything wrote first.
@@ -754,7 +754,7 @@ def connect(path: Path) -> sqlite3.Connection:
         conn.execute("PRAGMA synchronous = NORMAL")
         conn.execute(f"PRAGMA mmap_size = {MMAP_SIZE}")
         if conn.execute("PRAGMA user_version").fetchone()[0] != SCHEMA_VERSION:
-            # journal_mode lives in the database header, so unlike the pragmas
+            # journal_mode is stored in the database header, so unlike the pragmas
             # above it only needs setting on a file this build has not opened.
             conn.execute("PRAGMA journal_mode = WAL")
             conn.executescript(_SCHEMA_SQL)
@@ -790,7 +790,7 @@ def machine_for_token(conn: sqlite3.Connection, token_hash: str) -> str | None:
     """The machine a presented token hash authenticates, or None.
 
     None covers both an unknown token and a revoked one, deliberately: telling
-    the two apart tells a caller holding a wrong token that it once was right.
+    the two apart tells a caller with a wrong token that it once was right.
     """
     row = conn.execute(
         "SELECT machine_id FROM machine_tokens WHERE token_hash = ? AND revoked_at IS NULL",
@@ -850,10 +850,10 @@ def delete_machine(conn: sqlite3.Connection, machine_id: str) -> int:
     ON DELETE CASCADE the three declare, which is why the count is read first:
     afterwards there is nothing left to count.
 
-    The cascade can strip the winning copy from any dedup key this machine ever
+    The cascade can strip the kept copy from any dedup key this machine ever
     pushed, so the flag is re-decided across the table afterwards. Every other
-    machine's copy of a shared call is promoted here rather than silently
-    vanishing from every report along with the machine that reported it first.
+    machine's copy of a shared call is promoted here rather than
+    disappearing from every report along with the machine that reported it first.
     """
     destroyed = record_count(conn, machine_id)
     conn.execute("DELETE FROM machines WHERE machine_id = ?", (machine_id,))
@@ -908,7 +908,7 @@ def set_machine_label(conn: sqlite3.Connection, machine_id: str, label: str, now
 
     A blank *label* stores the machine_id itself rather than an empty string.
     Every reader falls back to the id for a machine it has no label for, but a
-    row holding "" is a label, and the dashboard would draw a machine with no
+    row with "" in it is a label, and the dashboard would draw a machine with no
     name at all.
 
     The stamp goes on with it, because a rename changes what every view draws
@@ -923,7 +923,7 @@ def set_machine_label(conn: sqlite3.Connection, machine_id: str, label: str, now
 def account_aliases(conn: sqlite3.Connection) -> dict[str, str]:
     """Every alias set, keyed by account uuid.
 
-    Read once per report and handed to the row builders, rather than looked up
+    Read once per report and passed to the row builders, rather than looked up
     per record: a merged corpus is one query's worth of accounts and hundreds of
     thousands of records.
     """
@@ -934,8 +934,8 @@ def accounts_with_alias(conn: sqlite3.Connection, alias: str | None) -> tuple[st
     """The accounts *alias* names, so a filter typed as an alias matches rows.
 
     A tuple rather than one uuid: nothing stops two accounts being given the
-    same alias, and a filter that silently picked one of them would report half
-    the spend.
+    same alias, and a filter that picked one of them would report half
+    the spend, with no error.
     """
     if not alias:
         return ()
@@ -964,13 +964,13 @@ def account_tiers(
 ) -> list[tier_timeline.Entry]:
     """Every declared plan change, as the entries a TierTimeline is built from.
 
-    Read once per report and handed to the row builders, for the reason
+    Read once per report and passed to the row builders, for the reason
     account_aliases is: a merged corpus is one query's worth of plan changes
     and hundreds of thousands of records.
 
     *account_uuid* narrows it to one account, which is what a pull sends back:
     a machine is signed in to one account and another's plan history is not
-    its to hold.
+    its to store.
     """
     where = " WHERE account_uuid = ?" if account_uuid is not None else ""
     rows = conn.execute(
@@ -1018,7 +1018,7 @@ def set_account_tiers(
 def project_aliases(conn: sqlite3.Connection) -> dict[tuple[str, str], str]:
     """Every project alias set, keyed by the (machine, pushed name) pair.
 
-    Read once per report and handed to the row builders, for the reason
+    Read once per report and passed to the row builders, for the reason
     account_aliases is: a merged corpus is one query's worth of projects and
     hundreds of thousands of records.
     """
@@ -1064,7 +1064,7 @@ def project_exists(conn: sqlite3.Connection, machine_id: str, project: str) -> b
     """Whether that machine has pushed a record under that project name.
 
     What the rename route checks before storing anything: a pair nobody pushed
-    is a mistyped form, and its row would sit in the table naming nothing while
+    is a mistyped form, and its row would be in the table naming nothing while
     the page that lists pushed pairs never draws it.
     """
     return conn.execute(
@@ -1074,7 +1074,7 @@ def project_exists(conn: sqlite3.Connection, machine_id: str, project: str) -> b
 
 
 def record_count(conn: sqlite3.Connection, machine_id: str) -> int:
-    """How many records the server holds for one machine."""
+    """How many records the server has for one machine."""
     return conn.execute(
         "SELECT COUNT(*) FROM server_records WHERE machine_id = ?", (machine_id,),
     ).fetchone()[0]
@@ -1098,7 +1098,7 @@ def content_stamp(conn: sqlite3.Connection) -> tuple:
     edit — a re-push of one file moves updated_at, a machine dropped by a
     cascade moves the count, and a file that shrank moves the record total.
 
-    account_aliases rides along because it renames what every view draws
+    account_aliases is included because it renames what every view draws
     without a push behind it: without its two parts here the dashboard keeps
     showing the email until the next machine pushes. Setting or re-setting an
     alias moves the max, clearing one moves the count.
@@ -1111,14 +1111,14 @@ def content_stamp(conn: sqlite3.Connection) -> tuple:
     the row is created and deleted by the same field, so a cleared name moves
     the count where a re-typed one moves the max.
 
-    rate_limit_samples is here because a push can carry samples and no file at
+    rate_limit_samples is here because a push can have samples and no file at
     all — a machine whose logs have not changed still renders, and the windows
     it watched moved. Both parts, because a machine deleted by a cascade takes
     its samples with it and moves only the count. extra_usage_samples arrives
     the same way and prices the Extra column beside them.
 
     account_tiers is account_aliases' case a third time: a timeline is typed in
-    with no push behind it, and it changes the tier every folded row carries.
+    with no push behind it, and it changes the tier every folded row has.
     Both parts, because re-pasting a shorter document moves only the count.
 
     A rate arriving in exchange_rates is deliberately not in it: nothing here
@@ -1156,11 +1156,11 @@ _RL_PLACEHOLDERS = ", ".join("?" * len(RL_SAMPLE_COLS))
 def store_rate_limit_samples(
     conn: sqlite3.Connection, machine_id: str, samples: list[dict],
 ) -> int:
-    """Store one machine's utilization samples, and say how many landed.
+    """Store one machine's utilization samples, and say how many were written.
 
     REPLACE rather than IGNORE: a sample the client re-sends after a --full is
     the same reading of the same window at the same instant, and the newer copy
-    carries whatever account the machine has since learned to attribute it to.
+    has whatever account the machine has since learned to attribute it to.
 
     No file to key on and nothing to delete first — a sample is a row of its
     own, written once and never edited, so there is no wholesale replace to make
@@ -1193,7 +1193,7 @@ def load_rate_limit_samples(
 
     Ordered by ts then window, as the client's reader is, so the samples of one
     window instance arrive in fill order however many machines reported them.
-    The machine's label rides along because a merged fill curve draws a trace
+    The machine's label is included because a merged fill curve draws a trace
     per machine and a machine_id is not a name anyone typed.
     """
     clauses, params = [], []
@@ -1229,11 +1229,11 @@ _EXTRA_PLACEHOLDERS = ", ".join("?" * len(EXTRA_SAMPLE_COLS))
 def store_extra_samples(
     conn: sqlite3.Connection, machine_id: str, samples: list[dict],
 ) -> int:
-    """Store one machine's Extra-usage readings, and say how many landed.
+    """Store one machine's Extra-usage readings, and say how many were written.
 
     REPLACE for the reason store_rate_limit_samples uses it: a reading re-sent
     after a --full is the same reading of the same instant, and the newer copy
-    carries whatever account the machine has since learned to attribute it to.
+    has whatever account the machine has since learned to attribute it to.
     """
     if not samples:
         return 0
@@ -1260,11 +1260,11 @@ def load_extra_samples(
 ) -> dict[tuple[str, str | None, str], list[tuple[float, float]]]:
     """(account_uuid, account_label, machine_id) -> `(ts, spent)`, oldest first.
 
-    The label rides in the key because the caller names an account the way the
-    window rows do — alias, then the label the push carried, then the uuid — and
+    The label is in the key because the caller names an account the way the
+    window rows do — alias, then the label the push had, then the uuid — and
     a uuid alone would key the readings under a name no row uses.
 
-    Grouped per machine rather than handed over as one series, because the
+    Grouped per machine rather than returned as one series, because the
     figure is cumulative account spend and every machine on the account reports
     the same dollars. The reader picks one machine per window; merging them
     would let a lagging reading read as the monthly reset.
@@ -1324,17 +1324,17 @@ def replace_file_records(
 ) -> None:
     """Store one file's records and turns, replacing whatever that file held before.
 
-    One transaction per file, which is the grain a push request carries: a
+    One transaction per file, which is the grain of a push request: a
     partial file would leave the merged history with half a session in it and
     no fingerprint able to say so. *turns* are TURN_COLS rows, and a file that
-    carries none clears the turns it held, as a client older than the turns
+    has none clears the turns it had, as a client older than the turns
     section re-pushing it would.
     """
     conn.execute("BEGIN IMMEDIATE")
     try:
         # Before the delete, because afterwards there is nothing left to read
         # them off: a key this file was the only holder of a copy for still has
-        # copies elsewhere, and one of those is about to become the winner.
+        # copies elsewhere, and one of those is about to become the kept copy.
         keys = _file_dedup_keys(conn, machine_id, file_path)
         conn.execute(
             "DELETE FROM server_records WHERE machine_id = ? AND file_path = ?",
@@ -1395,7 +1395,7 @@ class RateStore:
 
     exchange.py owns the Norges Bank walk-back, the plausibility check and the
     negative cache, and none of that should exist twice. What it does not own
-    is which database the rows land in, so that part is passed in.
+    is which database the rows are written to, so that part is passed in.
     """
 
     def __init__(self, db: Database) -> None:

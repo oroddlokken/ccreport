@@ -38,7 +38,7 @@ def main(argv: list[str] | None = None) -> None:
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     """Command line over the environment defaults.
 
-    A flag wins over its environment variable, which is what makes `just serve`
+    A flag takes precedence over its environment variable, which is what makes `just serve`
     able to move the port without exporting anything.
     """
     config = load_config()

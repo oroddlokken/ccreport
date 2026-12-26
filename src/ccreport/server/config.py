@@ -30,7 +30,7 @@ DEFAULT_PORT = 8787
 
 DEFAULT_MAX_BODY_BYTES = 32 * 1024 * 1024
 """How large one push may be. A machine's first push is its whole history and
-is the one that tests this; later pushes carry the files that changed."""
+is the one that tests this; later pushes have the files that changed."""
 
 DEFAULT_NETWORKS = ("127.0.0.1/32", "::1/128")
 """Who reaches the web UI when CCREPORT_SERVER_NETWORKS is unset.
@@ -93,7 +93,7 @@ def enabled_sources() -> frozenset[str]:
     the table for the day the name is put back.
 
     Its own function rather than only a ServerConfig field because the readers
-    in reports.py are handed a connection, not the app.
+    in reports.py are passed a connection, not the app.
     """
     raw = os.environ.get(SOURCES_ENV, "")
     names = [part for part in raw.replace(",", " ").split() if part]

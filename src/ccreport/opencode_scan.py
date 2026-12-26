@@ -1,8 +1,9 @@
 """Read OpenCode usage metadata from one consistent, read-only storage snapshot.
 
 V1 step-finish parts are calls; assistant and session totals repeat their usage.
-SQLite wins over the older JSON store, which commonly remains after migration.
-No credentials, message text, or tool arguments enter the projected snapshot.
+The SQLite database is read in preference to the older JSON store, which
+commonly remains after migration. No credentials, message text, or tool
+arguments enter the projected snapshot.
 """
 
 from __future__ import annotations
@@ -75,7 +76,7 @@ def _reported_cost(value) -> float | None:
 
 
 def _sqlite_snapshot(path: Path) -> tuple[dict, list, dict]:
-    # mode=ro still sees WAL commits; immutable=1 would silently miss them.
+    # mode=ro still reads WAL commits; immutable=1 would skip them with no error.
     conn = sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)
     conn.row_factory = sqlite3.Row
     try:

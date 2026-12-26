@@ -250,7 +250,7 @@ class TestReadTimeAttributionSurvives:
                      project_cwd="/tmp/live", ids=["m1"])
         _write_jsonl(corpus / "b.jsonl", when="2026-01-15T23:00:00Z",
                      project_cwd="/tmp/live", ids=["m2"])
-        # One file, two records, with the change log landing between them.
+        # One file, two records, with the change log dated between them.
         (corpus / "a.jsonl").write_text(
             (corpus / "a.jsonl").read_text() + (corpus / "b.jsonl").read_text()
         )

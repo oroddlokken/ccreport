@@ -89,7 +89,7 @@ Other environment variables:
                                               blue, magenta, cyan, white, grey, orange
                                               (default and fallback grey)
   CCQUOTA_STOP                              — the quota guard's stop percentage; while it is
-                                              set, the rate-limit group carries a Q segment
+                                              set, the rate-limit group has a Q segment
   CCQUOTA_WARN                              — its warn percentage, rendered before the stop one
   CCQUOTA_STOP_SESSION, CCQUOTA_WARN_SESSION,
   CCQUOTA_STOP_WEEK, CCQUOTA_WARN_WEEK      — lines for the 5-hour and weekly windows alone,
@@ -164,7 +164,7 @@ COST_SUMMARY_MAX_AGE = 900  # seconds the cached compute_costs() result stays us
 # render shows the machine-wide total alone rather than an hour-old split.
 COST_SUMMARY_FALLBACK_MAX_AGE = 3600
 FAST_TTL_S = 15            # seconds a render may reuse the previous render's fetch results
-# Every 36 hours, which is what the update line is worth: releases land weeks
+# Every 36 hours, which is what the update line is worth: releases come out weeks
 # apart and nobody upgrades on the hour. The stamp behind this is written by
 # the child on every outcome, so an unreachable API waits the same interval as
 # an answered one instead of spawning a process per render.
@@ -304,7 +304,7 @@ def _effort_label(level: str) -> str:
 def _model_banner(model: str, effort: str = "") -> str:
     """Render an inverse-color banner showing the active model.
 
-    Stands in for the plain model name in the session segment, so it carries the
+    Stands in for the plain model name in the session segment, so it has the
     whole name rather than just the family. `effort` folds inside the background
     instead of trailing it — the banner has to stay one bold-white run for
     _force_red's _BADGE_RE to stash it whole.
@@ -323,7 +323,7 @@ def _model_banner(model: str, effort: str = "") -> str:
         bg = "48;5;28"   # green — clear of the reds, blue, purple
     else:
         bg = "100"  # bright black / grey fallback
-    # Drops the "(1M context)" suffix Opus carries in display_name.
+    # Drops the "(1M context)" suffix Opus has in display_name.
     label = re.sub(r"\s*\(.*\)\s*$", "", model).strip().upper()
     # Capitalized, no parens: inside the badge the effort needs no bracketing to
     # separate it from the shouted model name, only a different case.
@@ -533,7 +533,7 @@ def _kill(proc: subprocess.Popen[bytes] | None) -> None:
 
 
 def _collect_dsp(proc: subprocess.Popen[bytes] | None) -> bool | None:
-    """Whether an ancestor carries the DSP flag, or None when ps said nothing.
+    """Whether an ancestor has the DSP flag, or None when ps said nothing.
 
     None is not False: it is what stops _fetch_all memoizing a verdict the walk
     never actually reached, which would otherwise stick for the whole session.
@@ -646,7 +646,7 @@ def _api_fetch_needed(usage: dict, native_rl: dict, now: float) -> bool:
 
     S and W arrive natively on stdin, so the API is only worth calling for the
     fields it alone supplies: Sonnet %, the scoped per-model limit, and Extra
-    spend. When none of those can surface, the call is skipped and costs are
+    spend. When none of those would be shown, the call is skipped and costs are
     refreshed locally instead.
 
     A heartbeat still fires every USAGE_HEARTBEAT_S. Without it the cached
@@ -731,7 +731,7 @@ def _spawn_usage_refresh(
 ) -> None:
     """Spawn the detached refresh subprocess (survives parent kill).
 
-    Both spawns carry the window bounds, native stdin readings first. The
+    Both spawns pass the window bounds, native stdin readings first. The
     cached row's session_reset can be null right after a rollover — an API
     response that omits resets_at writes the column as an explicit null — and
     compute_costs omits session_window_cost when it has no bound, so a refresh
@@ -808,7 +808,7 @@ def _fetch_usage(
     except sqlite3.OperationalError:
         # Only the first-touch schema bootstrap takes a write lock on this
         # path — WAL readers do not block — but a render with no usage data
-        # still beats a render that raised.
+        # is still better than a render that raised.
         return {}
     if fresh:
         # The row is global and the summary is per project, so a session in one
@@ -858,7 +858,7 @@ def _fetch_dcat(cwd: str) -> dict:
     that changes, the dc[] badge disappears rather than the statusline breaking.
 
     issues.jsonl is an append log — later records for an id supersede earlier
-    ones, and tombstoned issues are dropped. Archived issues live in
+    ones, and tombstoned issues are dropped. Archived issues are in
     .dogcats/archive/ and are excluded, which matches plain `dcat list`.
     """
     if not _on("DOGCAT") or not cwd:
@@ -903,7 +903,7 @@ def _accumulate_cache_stats(
     that keeps repeat renders (refreshInterval, mode changes) from
     double-counting. A context that shrinks after /compact still accumulates.
     Two consecutive responses with an identical input total undercount by one;
-    the payload carries no per-message id to key on instead.
+    the payload has no per-message id to key on instead.
 
     The addition itself happens in SQL, so two renders of the same session
     cannot both read the old totals and both write old+delta.
@@ -919,7 +919,7 @@ def _accumulate_cache_stats(
 
 # --- Account capture ---
 
-# Where Claude Code keeps the signed-in account. A config directory holds it on
+# Where Claude Code keeps the signed-in account. A config directory contains it on
 # some installs and $HOME on others, and an upgrade leaves both behind, so the
 # directories are tried first and the home file is what answers when neither is
 # there.
@@ -947,15 +947,15 @@ def _capture_account(memo: dict | None = None, now: float | None = None) -> None
     unrecorded here is one ccreport can never attribute. cache_db writes only on
     an actual change, so the usual render pays a read and a SELECT.
 
-    The file is large — hundreds of kilobytes — and holds one key this cares
-    about, so *memo* carries the (path, mtime_ns, size) the last parse saw and
+    The file is large — hundreds of kilobytes — and has one key this cares
+    about, so *memo* has the (path, mtime_ns, size) the last parse read and
     an unchanged stamp skips the parse. The path is in the stamp because
     _config_json_path can start answering with a different file mid-session.
     Pass no memo to force the parse.
 
     *now* is the render's instant, which the rate-limit snapshot of the same
-    render is stamped with. Both writes have to carry it: the capture used to
-    take its own time.time() at write time and landed milliseconds after a
+    render is stamped with. Both writes have to use it: the capture used to
+    take its own time.time() at write time and was dated milliseconds after a
     snapshot the render had already taken, so `ccreport limits` read the window
     that opened at a plan change against the event before it and named the tier
     the account had just left.
@@ -989,7 +989,7 @@ def _last_tier_change(week_reset: str = "") -> float | None:
 
     A rebase restarts every percentage under it without moving a reset time, so
     this is the instant the readings on screen started counting from. Read on
-    the slow path and carried in the usage dict: the render path reaches it per
+    the slow path and kept in the usage dict: the render path reaches it per
     frame and must not open the cache to do it.
 
     A change the readings never followed is not a rebase. quota_rebase_epoch
@@ -1018,7 +1018,7 @@ def _render_account() -> str:
 
     Both toggles off returns before the SELECT — a segment nobody displays is
     not worth a database read on every slow render. Empty too until the first
-    capture, and when the captured event carried neither field.
+    capture, and when the captured event has neither field.
     """
     want_user, want_org = _on("USER", default=False), _on("ORG", default=False)
     if not (want_user or want_org):
@@ -1062,7 +1062,7 @@ def _render_update(now: float) -> str:
     goes into the fetch cache beside the other rendered segments, so the
     fast path neither reads the database nor re-spawns.
 
-    Three things have to hold before the line appears. A tag was stored; the
+    Three things have to be true before the line appears. A tag was stored; the
     check is recent enough to still describe the world; and the version it
     compared is still the one installed — an upgrade between the check and the
     render silences the line rather than letting it repeat an answer the user
@@ -1331,7 +1331,7 @@ CLAUDE_SESSIONS_DIR = Path.home() / ".claude" / "sessions"
 def _session_name(data: dict, session_id: str) -> str:
     """The name other sessions message this one by, or "" when unknown.
 
-    stdin's session_name wins where Claude Code sends it. Otherwise the session
+    stdin's session_name is used where Claude Code sends it. Otherwise the session
     file whose sessionId matches: the file is keyed by Claude's pid, and the
     wrapper scripts in between mean os.getppid() is not that pid.
     """
@@ -1401,7 +1401,7 @@ def _claude_settings(cwd: str, toplevel: str) -> Iterator[dict]:
 def _render_sandbox(cwd: str, toplevel: str) -> str:
     """Show sbx/!sbx from merged Claude settings.
 
-    Walks local → project → user settings; first file with sandbox.enabled wins.
+    Walks local → project → user settings; the first file with sandbox.enabled is used.
     Empty when unset everywhere.
 
     Up to three opens and parses for a value that changes when the user edits a
@@ -1531,8 +1531,8 @@ def _is_model_key(key: str, model_id: str) -> bool:
 def _configured_window(model_id: str, cwd: str, toplevel: str) -> int:
     """The auto-compact window the user configured, or 0 when none is.
 
-    CLAUDE_CODE_AUTO_COMPACT_WINDOW beats the settings files, and within one
-    file the model's own entry beats the top-level key. "auto" is an answer too:
+    CLAUDE_CODE_AUTO_COMPACT_WINDOW takes precedence over the settings files, and
+    within one file the model's own entry over the top-level key. "auto" is an answer too:
     it ends the search, so a lower-precedence file cannot override it.
 
     The --autocompact flag and managed settings are not visible here;
@@ -1558,7 +1558,7 @@ def _configured_window(model_id: str, cwd: str, toplevel: str) -> int:
 def _compact_window(configured: int, ctx_size: int, used: str, total_in: int) -> int:
     """The auto-compact window this session is running under.
 
-    Stdin carries no such field, but since Claude Code 2.1.336 used_percentage is
+    Stdin has no such field, but since Claude Code 2.1.336 used_percentage is
     total_input_tokens over that window, which tells the candidates apart: the
     configured window, the default, and the model's full context (auto-compact
     off, or an older Claude Code). When none fits, as with --autocompact 500k,
@@ -1613,7 +1613,7 @@ def _used_tokens(used: str, window: int, total_in: int) -> int | None:
 def _render_ctx_pct(used_tokens: int | None, window: int, label: bool) -> str:
     """Context fill.
 
-    Labelled "ctx:5%" only where it has no token counts to sit behind — glued
+    Labelled "ctx:5%" only where it has no token counts before it — glued
     to them as "47k/817k:6%", the counts are the label.
     """
     if used_tokens is None or window <= 0:
@@ -1671,7 +1671,7 @@ def _compact_dh(seconds: float) -> str:
 def _rebase_epoch(usage: dict) -> float | None:
     """The quota restart a slow render read, as an epoch.
 
-    Carried in the usage dict rather than read here: _weekly_pace runs on every
+    Kept in the usage dict rather than read here: _weekly_pace runs on every
     frame and the account log is a database the fast path may not open.
     """
     value = usage.get("tier_changed_at")
@@ -1700,7 +1700,7 @@ def _weekly_pace(
     rebased_at is when a plan change or an early reset restarted the quota, which
     neither does by moving the reset time. The reading then counts from there and has the rest
     of the window to fill, so the span becomes reset minus the rebase and the
-    label carries the dagger `ccreport limits` marks such a row with. Pacing a
+    label has the dagger `ccreport limits` marks such a row with. Pacing a
     fresh plan's four hours against the old plan's five days reports a session
     at its ceiling as far under budget.
 
@@ -1811,7 +1811,7 @@ def _fmt_money(v: str) -> str:
 
 
 SESSIONS_TAIL_LINES = 100   # history entries the 15-minute window can span
-SESSIONS_TAIL_BYTES = 96 * 1024  # tail read that comfortably holds that many
+SESSIONS_TAIL_BYTES = 96 * 1024  # tail read with room for that many
 
 
 def _render_sessions(cwd: str, now: float) -> str:
@@ -1819,7 +1819,7 @@ def _render_sessions(cwd: str, now: float) -> str:
 
     history.jsonl is append-only and never pruned, so it is seeked into rather
     than iterated: only the last SESSIONS_TAIL_BYTES are read, and the first
-    line of that read is dropped because a byte offset lands mid-record.
+    line of that read is dropped because a byte offset is usually mid-record.
     """
     if not _on("SESSIONS", default=False):
         return ""
@@ -1896,7 +1896,7 @@ def _extra_threshold_met(session_percent: object) -> bool:
 
 
 def _extra_is_material(usage: dict) -> bool:
-    """Whether the Extra segment is both displayed and carrying real spend.
+    """Whether the Extra segment is both displayed and above zero spend.
 
     Some profiles pin EXTRA_SESSION_THRESHOLD to 0, so being on screen says
     nothing on its own; only actual spend makes its age worth flagging.
@@ -1927,7 +1927,7 @@ def _scoped_week_cost(usage: dict, scoped_model: str) -> str:
 
     The scoped limit is a weekly one, so its cost is week_cost narrowed to the
     family it caps. Empty when the breakdown is missing — a cost summary
-    written before it existed — or carries no such family, and the segment then
+    written before it existed — or has no such family, and the segment then
     renders as it did before, percentage and pace alone.
     """
     by_family = usage.get("week_model_costs")
@@ -1941,8 +1941,8 @@ def _scoped_model_in_use(usage: dict, scoped_model: str) -> bool:
 
     The selected model is only half of it: a Task subagent runs whatever model
     its definition names, so an Opus session dispatching Fable subagents burns
-    the Fable quota with nothing on stdin to say so. `_session_families` holds
-    the families the session's own log carries, subagent records included, and
+    the Fable quota with nothing on stdin to say so. `_session_families` has
+    the families the session's own log has, subagent records included, and
     answers the other half. Empty on a session whose log has not been read yet,
     which leaves the selected model deciding alone.
 
@@ -1960,7 +1960,7 @@ def _scoped_model_in_use(usage: dict, scoped_model: str) -> bool:
     return isinstance(families, (list, tuple, set, frozenset)) and family in families
 
 
-# The four windows quota_guard.WINDOW_LABELS names, as this render holds them:
+# The four windows quota_guard.WINDOW_LABELS names, as this render stores them:
 # the usage key, the tag an override renders under, and the two variables
 # quota_guard.WINDOW_ENV reads for it. Sonnet and scoped take no override.
 _QUOTA_WINDOWS = (
@@ -2021,7 +2021,7 @@ def _quota_lines(warn: float | None, stop: float) -> tuple[list[_QuotaLine], boo
         if not (warn_ok and stop_ok) or window_stop is None:
             return [], False
         # Set, not different: ccap derives a warn ten under the stop, the same
-        # gap the default pair has, so `-s 90` lands on 80/90 and a window
+        # gap the default pair has, so `-s 90` gives 80/90 and a window
         # tagged by difference alone would hide the flag that capped it.
         capped = any(os.environ.get(name, "").strip() for name in (warn_env, stop_env))
         out.append(_QuotaLine(tag if capped else "", window_warn, window_stop, key))
@@ -2053,7 +2053,7 @@ def _quota_pair(prefix: str, warn: float | None, stop: float) -> str:
 def _quota_label(warn: float | None, stop: float, lines: list[_QuotaLine], usage: dict) -> str:
     """The armed lines, with the global pair dropped where it governs nothing.
 
-    Sonnet and scoped answer to the global pair and carry no tag of their own,
+    Sonnet and scoped answer to the global pair and have no tag of their own,
     so it stays on screen while either reports a percent. Capping both tagged
     windows on a plan that reports neither leaves the pair governing nothing,
     and it goes.
@@ -2190,8 +2190,8 @@ def _render_rate_limits(usage: dict, now: float) -> tuple[list[str], bool, bool]
             elif age_s >= STALE_GRACE_S or _check_fetch_backoff():
                 # Past the fetch interval is not yet worth a warning here: the
                 # session's first render has no native S/W either, and the
-                # refresh it spawns lands on the next one. Wait for the grace
-                # age, or for a recorded failure that says it will not land.
+                # refresh it spawns is shown on the next one. Wait for the grace
+                # age, or for a recorded failure that says it will not be.
                 rl_inners.insert(0, f"\033[0;31mstale:{age_s // 60}m\033[0m")
         elif age_s >= STALE_THRESHOLD_S and (so_shown or sc_shown or _extra_is_material(usage)):
             rl_inners.insert(0, f"\033[0;31mstale:{age_s // 60}m\033[0m")
@@ -2356,7 +2356,7 @@ def _render_usage(usage: dict, now: float) -> tuple[str, str, str]:
 
     cost_line = _render_cost_windows(usage) if _on("HISTORIC_COST") else ""
     # The scoped segment's numbers come from the fetch, so while it is on
-    # screen the cost line carries the countdown to the next fetch.
+    # screen the cost line has the countdown to the next fetch.
     if cost_line and sc_shown:
         ttl = _fetch_ttl(usage, now)
         if ttl:
@@ -2398,13 +2398,13 @@ def _render_session(
     effort_seg = _render_effort(effort)
     banner = _model_banner(model, effort if effort_seg else "")
     if model:
-        # Opus carries a "(1M context)" suffix in display_name; strip it so the
+        # Opus has a "(1M context)" suffix in display_name; strip it so the
         # name reads the same across models.
         base = re.sub(r"\s*\(\d+\w+\s+context\)", "", model)
         parts.append(banner or f"{SUBDUED}{base}{RST}")
 
-    # Reasoning config sits with the model it configures. The banner already
-    # carries the effort, so only the plain-name fallback repeats it here.
+    # Reasoning config is beside the model it configures. The banner already
+    # has the effort, so only the plain-name fallback repeats it here.
     for seg in ("" if banner else effort_seg, _render_thinking(thinking_off)):
         if seg:
             parts.append(seg)
@@ -2485,7 +2485,7 @@ def _merge_cost_data(
     ):
         # Deriving the split here walks every JSONL file in the project on the
         # render thread — 0.57 s against an 0.08 s render on two fanless cores.
-        # Only the project keys land: another project's refresh moves the row's
+        # Only the project keys are merged: another project's refresh moves the row's
         # machine-wide totals without touching this summary, so the row's pair
         # is never the older one.
         usage_data.update({
@@ -2657,7 +2657,7 @@ def _layout_and_print(
             lines.append(DOT.join(rest))
 
     # One insertion point for both layouts: the cost windows close whichever
-    # line they are on in each, so this lands directly under them either way.
+    # line they are on in each, so this is directly under them either way.
     if update:
         lines.append(update)
 
@@ -2667,7 +2667,7 @@ def _layout_and_print(
     # Before the red pass, so CLAUDE_STATUSLINE_RED still recolors the whole
     # line the way its name says.
     _append_custom_msgs(lines, DOT)
-    # After the custom messages, so LINE<n>_MSG keeps landing on the line it
+    # After the custom messages, so LINE<n>_MSG stays on the line it
     # numbers; the name is always the bottom line, alone.
     if session_name:
         lines.append(session_name)
@@ -2815,7 +2815,7 @@ def _save_fetched(session_id: str, cwd: str, ts: float, fetched: _Fetched) -> No
 
     Temp file + os.replace, because Claude Code kills an in-flight render when
     a new update triggers — a torn write must cost the next render its fast
-    path, never feed it half a JSON document.
+    path, never give it half a JSON document.
     """
     if not session_id:
         return
@@ -2894,7 +2894,7 @@ def _fetch_all(
     try:
         # One fresh read for the whole render: _fetch_usage decides from it
         # whether a costs-only refresh is due, _merge_cost_data merges what it
-        # holds. The wider read follows only when that one missed.
+        # has. The wider read follows only when that one missed.
         cost_summary: dict | None = None
         stale_costs: dict | None = None
         try:
@@ -2923,7 +2923,7 @@ def _fetch_all(
         )
         _merge_remote_costs(usage_data, now_epoch)
         dcat_data = _fetch_dcat(inp.cwd)
-        # Nothing on the line depends on these two; they sit here to overlap the
+        # Nothing on the line depends on these two; they are here to overlap the
         # subprocesses started above rather than trail them.
         _capture_account(memo, now_epoch)
         # After the capture, so a /login this render noticed is the account the
@@ -2942,7 +2942,7 @@ def _fetch_all(
         sessions_str = _render_sessions(inp.cwd, now_epoch)
         update_str = _render_update(now_epoch)
         # Renders nothing: the merged view is read with `ccreport --server`,
-        # not from here. It rides the slow path for the interval gate alone.
+        # not from here. It is on the slow path for the interval gate alone.
         _spawn_push(now_epoch)
 
         # Cache stats and the session cost. Neither depends on a git result, so
@@ -2970,8 +2970,8 @@ def _fetch_all(
             _kill(p)
 
     # The toggle is re-read here rather than left to _start_dsp_check, which no
-    # longer sees it once a verdict is memoized: turning DSP off mid-session
-    # would otherwise keep the badge for as long as the memo lives.
+    # longer reads it once a verdict is memoized: turning DSP off mid-session
+    # would otherwise keep the badge for as long as the memo exists.
     if not _on("DSP"):
         dsp_active = False
     elif dsp_active is None:
@@ -2979,7 +2979,7 @@ def _fetch_all(
     else:
         memo["dsp"] = dsp_active
 
-    # current_dir follows the session's shell, but the session JSONL sits under
+    # current_dir follows the session's shell, but the session JSONL is under
     # the projects dir keyed by the launch directory — a cd into a subdirectory
     # finds nothing and the segment vanishes mid-session. Retry at the repo root
     # before concluding the cost is really zero. This is the one part of the
@@ -3017,7 +3017,7 @@ def _fetch_all(
 def main() -> None:
     _t_start = time.monotonic()
     # Before the first cache_db call: get_connection reads both when it opens
-    # the singleton connection. An explicit setting from the environment wins.
+    # the singleton connection. An explicit setting from the environment takes precedence.
     os.environ.setdefault("CLAUDE_CACHE_DB_TIMEOUT", RENDER_DB_TIMEOUT_S)
     # A render is the likeliest process to be first through the door after UTC
     # midnight, and the daily snapshot is a full copy of the DB. _refresh_env
@@ -3093,7 +3093,7 @@ def main() -> None:
     git = fetched.git
     usage_data = _adjust_passed_resets(dict(fetched.usage), now_epoch)
     # S and W come from stdin when Claude Code sends them — always current,
-    # so they win over the cache (this render's or the fast-path file's).
+    # so they take precedence over the cache (this render's or the fast-path file's).
     # Sonnet, Extra and the scoped limit still come from the fetch.
     if native_rl:
         usage_data.update(native_rl)
@@ -3120,12 +3120,12 @@ def main() -> None:
         cum_fresh, cum_create, cum_read, chat_cost, fetched.last_rate,
     )
     # ctx% glues onto the token counts it summarizes; stays independent of
-    # SESSION, and with SESSION off there are no counts, so it carries a label
+    # SESSION, and with SESSION off there are no counts, so it has a label
     ctx_pct = _render_ctx_pct(used_tokens, window, label=not session)
     session = f"{session}{ctx_pct}"
     battery_str = _render_battery(fetched.battery)
     # The scoped segment's "current" mode compares against the session model and
-    # against the families the session's log carries — see _scoped_model_in_use.
+    # against the families the session's log has — see _scoped_model_in_use.
     usage_data["_current_model"] = inp.model
     usage_data["_session_families"] = fetched.chat_families
     usage_session_rl, usage_rl, usage_cost = _render_usage(usage_data, now_epoch)

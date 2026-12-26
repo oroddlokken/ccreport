@@ -309,7 +309,7 @@ class TestCwdGlobRule:
         ccr.cmd_overrides(types.SimpleNamespace(
             command="merge", kind="cwd_glob", source="/tmp/run-*", target="runs"))
         err = capsys.readouterr().err
-        assert "1 cached record(s) from purged logs carry no cwd to match" in err
+        assert "1 cached record(s) from purged logs have no cwd to match" in err
         assert "none of them" in err
 
 

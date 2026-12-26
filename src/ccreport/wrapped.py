@@ -119,7 +119,7 @@ class Stats:
     weekdays: dict[int, int]
     """Calls by weekday, Monday 0."""
     hours: dict[int, int]
-    """Calls by local hour, from the records that still carry one."""
+    """Calls by local hour, from the records that still have one."""
     hour_coverage: float
     """The share of all calls that *hours* counts."""
     plan: PlanValue | None = None
@@ -171,7 +171,7 @@ def _ranked(costs: dict[str, float], limit: int) -> list[Ranked]:
 def _streak_and_break(days: list[date]) -> tuple[Span | None, Span | None]:
     """The longest run of consecutive *days*, and the longest gap between two.
 
-    The earliest wins a tie. The days before the first and after the last are
+    The earliest is used on a tie. The days before the first and after the last are
     no break: nothing says the tool was installed yet, or that it is over.
     """
     if not days:
@@ -277,7 +277,7 @@ def plan_value(
     a known price: before that the plan is unknown, and counting the usage
     without the bill would flatter the multiple.
 
-    An event with no tier field is silence and is skipped, as
+    An event with no tier field records no reading and is skipped, as
     accounts._carried_tiers does, unless it was declared: a `backfill` with no
     tier is how a plan that stopped is written down.
     """
@@ -356,7 +356,7 @@ def limit_hits(
 
 
 def persona(stats: Stats) -> Persona:
-    """The one that fits, first match winning, so one set of numbers gives one answer."""
+    """The one that fits, the first match being used, so one set of numbers gives one answer."""
     if (lim := stats.limit) and lim.hit >= LIMIT_MIN_HITS and lim.hit / lim.seen >= LIMIT_SHARE:
         return Persona(
             "The Rate-Limit Regular", f"You ran out of quota in {lim.hit} of {lim.seen} weeks.")

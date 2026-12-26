@@ -2,7 +2,7 @@
 
 It pointed at tools/statusline_command.py for as long as it took someone to run
 `just bench` again — the file had moved to src/ and been renamed, and main()'s
-exists() guard turned that into a quiet `return 1`. These assert the target is
+exists() guard turned that into a `return 1` with no message. These assert the target is
 there and runnable the way the benchmark invokes it, `[str(STATUSLINE), "-t"]`.
 
 Phase 4 is here too: it counts and prices processes the benchmark's own os.wait4
@@ -31,7 +31,7 @@ BENCH = REPO / "tools" / "benchmark_statusline_energy.py"
 
 @pytest.fixture(scope="module")
 def bench():
-    """The benchmark loaded as a module; it lives outside any package."""
+    """The benchmark loaded as a module; it is outside any package."""
     spec = importlib.util.spec_from_file_location("benchmark_statusline_energy", BENCH)
     assert spec is not None
     assert spec.loader is not None
@@ -165,7 +165,7 @@ class TestBenchHome:
     def test_the_push_target_holds_the_connection_then_closes_without_a_byte(self, bench, home):
         """Long enough for any ps cadence to see the child, and nothing arrives.
 
-        The close lands as EOF or, with the request still unread in the
+        The close is read as EOF or, with the request still unread in the
         socket, as a reset. The push reads both as the same non-terminal
         error; what this checks is that neither comes early and no byte does.
         """
@@ -220,7 +220,7 @@ class TestDetachedChildren:
 
     @pytest.mark.slow
     def test_a_cold_render_is_seen_spawning_both(self, bench):
-        """The spawns are interval-gated, so only a render against a cold HOME
+        """The spawns run once per interval, so only a render against a cold HOME
         makes them at all — which is what this phase exists to arrange. The
         update check is not among them: it runs for a Homebrew install alone
         and the suite runs from a checkout.

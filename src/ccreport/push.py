@@ -54,12 +54,12 @@ stores. Later pushes are the handful of files that changed."""
 
 _EXCLUDE_MARK = "\x01"
 """What separates the two project lists inside the policy digest. A byte no
-project name holds, so a name cannot straddle the boundary and read as a move
+project name contains, so a name cannot straddle the boundary and read as a move
 between the lists that never happened."""
 
 DEFAULT_MAX_BODY = 8 * 1024 * 1024
-"""What one request may carry before a file is held back for the next one.
-Under the server's own default, so the limit that bites is this one, where the
+"""What one request may contain before a file is left for the next one.
+Under the server's own default, so the limit reached first is this one, where the
 client can still do something about it."""
 
 
@@ -103,7 +103,7 @@ class ServerConfig:
     other hundred to get there is a list that goes stale on the next clone.
 
     Resolved through the merge rules like *allow*, and stripped the same way,
-    so an excluded project lands in the account's aggregated bucket rather
+    so an excluded project goes into the account's aggregated bucket rather
     than a bucket of its own."""
     salt: str = ""
     """What a pseudonym would be hashed against. Generated when restricted is
@@ -111,8 +111,8 @@ class ServerConfig:
     redact() went to nulls; it is kept written so re-introducing a pseudonym
     needs no config migration."""
     networks: tuple[str, ...] = ()
-    """CIDRs this machine must hold an address inside before it pushes here.
-    Empty means no gate, which is what a personal machine wants."""
+    """CIDRs this machine must have an address inside before it pushes here.
+    Empty means no check, which is what a personal machine wants."""
 
 
 @dataclass
@@ -148,9 +148,8 @@ class PushResult:
     blocked_by: tuple[str, ...] = ()
     """The CIDRs a blocked push wanted and could not find an address inside.
 
-    Set instead of anything else: a gated machine sends no request and records
-    no watermark, and `ccreport push` prints this so the silence is explained
-    rather than mysterious."""
+    Set instead of anything else: a machine outside its allowed networks sends
+    no request and records no watermark, and `ccreport push` prints this and says why nothing was sent."""
 
     @property
     def ok(self) -> bool:
@@ -183,7 +182,7 @@ MARKER_PROSE = (
 
 MARKER_EXCLUDE = "exclude "
 """What an exclusion line starts with. The URL and the project name follow it,
-space separated, the name running to the end of the line so one holding a space
+space separated, the name running to the end of the line so one with a space
 survives the round trip."""
 
 
@@ -196,7 +195,7 @@ def _restricted_urls(path: Path) -> frozenset[str] | None:
     machine restricted under the old format keeps redacting until something
     narrows it. An absent marker is the empty set, which claims no server.
 
-    So is a marker holding exclusion lines and no bare URL, which is what an
+    So is a marker with exclusion lines and no bare URL, which is what an
     open server with an `exclude` writes. Nothing predating the scope could
     have written one, so it is a file that names the servers it claims and
     claims none of them — reading it as the whole machine would restrict every
@@ -219,7 +218,7 @@ def _marker_excludes(path: Path) -> dict[str, frozenset[str]]:
     Empty for every server the marker names no exclusion for, including one it
     claims a whole restriction over: the two guards answer different questions
     and neither implies the other. There is no unscoped form here — the format
-    arrived with the key, so a line always carries its URL.
+    arrived with the key, so a line always has its URL.
     """
     try:
         text = _marker_path(path).read_text()
@@ -247,7 +246,7 @@ def _write_marker(path: Path, entries: dict, url: str, *, replace_exclude: bool 
     *url*'s exclusions are narrowed on the same terms, and *replace_exclude* is
     what says a person typed them: an `exclude` in the fields being written is
     the list as they meant it, so it replaces what the marker held. Anything
-    else — a connect, an allow, a network change — carries no opinion about the
+    else — a connect, an allow, a network change — says nothing about the
     exclusions, and there the marker's names are added to rather than dropped.
     """
     scope = _restricted_urls(path)
@@ -297,7 +296,7 @@ def load_config(path: Path | None = None) -> list[ServerConfig]:
     What is not safe to read as open is a file that parses but has lost its
     `restricted = true` — an edit, a partial write, a restore of an older copy.
     The marker beside it names the servers this machine has been restricted
-    for, and for those it wins: the entry redacts everything rather than
+    for, and for those it takes precedence: the entry redacts everything rather than
     falling back to real names. An `exclude` lost the same way is restored the
     same way, from the marker's own lines: the union of the two, never the
     entry alone, so a deletion nobody typed cannot name a project.
@@ -373,7 +372,7 @@ def write_server(path: Path, url: str, fields: dict) -> None:
 
     A config you can only rewrite wholesale is a config people edit by hand and
     get wrong, so re-running connect for one server must not disturb another.
-    Written at mode 0600, because the file holds a token.
+    Written at mode 0600, because the file contains a token.
     """
     entries = read_raw(path)
     entries[url] = {**entries.get(url, {}), **fields}
@@ -407,7 +406,7 @@ _MAX_LINE = 110
 
 
 def _write_entries(path: Path, entries: dict) -> None:
-    """Write the whole `[server."URL"]` set at mode 0600, because it holds tokens."""
+    """Write the whole `[server."URL"]` set at mode 0600, because it contains tokens."""
     path.parent.mkdir(parents=True, exist_ok=True)
     lines = []
     for server_url, entry in entries.items():
@@ -433,7 +432,7 @@ def _toml_line(key: str, value) -> str:
 
 
 def _toml_value(value) -> str:
-    """One value as TOML. Enough for the four shapes this file holds."""
+    """One value as TOML. Enough for the four shapes in this file."""
     if isinstance(value, bool):
         return "true" if value else "false"
     if isinstance(value, int):
@@ -478,11 +477,11 @@ def pseudo_session(salt: str, session_id: str) -> str:
 REDACTION_SHAPE = "null-identity"
 
 RECORD_SHAPE = "fast-1h-writes"
-"""What a pushed record carries beyond its counts, as a value policy_hash moves on.
+"""What a pushed record has beyond its counts, as a value policy_hash moves on.
 
-The server prices a record when it lands and never again, so a field that
+The server prices a record when it is ingested and never again, so a field that
 changes the price — fast mode and the 1-hour cache-write count, protocol 6 —
-reaches rows already stored only through a re-push of the files that hold
+updates rows already stored only through a re-push of the files that contain
 them, and those files are closed. Changing this re-sends every file once with
 `replace` set, the way a redaction change does.
 """
@@ -491,7 +490,7 @@ them, and those files are closed. Changing this re-sends every file once with
 The salt no longer changes when the redaction does — nothing derives from it
 since the pseudonyms went — so this string is the only thing that can force the
 re-push a shape change needs. Change what redact() strips, change this — when
-the change reaches a record a server already holds. The thread_id null-out did
+the change reaches a record a server already has. The thread_id null-out did
 not: the field arrived with the Codex and OpenCode records, which no server had
 seen under the old shape, so no pushed byte moved and a bump here would have
 cost every connected machine its whole corpus for nothing.
@@ -522,7 +521,7 @@ def redact(rec: dict, server: ServerConfig) -> dict:
     A pseudonym per project would let the server draw a row each, and a row per
     private project is the count and the shape of the work — which is the thing
     being kept back. The session goes with it for the same reason: a session
-    count per bucket says how much hidden work there was. All of it lands in one
+    count per bucket says how much hidden work there was. All of it goes into one
     bucket per account instead, which the server names.
     """
     if names_project(server, rec["project"]):
@@ -587,9 +586,9 @@ def _probe_source_address(network: ipaddress.IPv4Network | ipaddress.IPv6Network
 
 
 def on_allowed_network(networks: tuple[str, ...] | list[str]) -> bool:
-    """Whether this machine holds an address inside one of *networks*.
+    """Whether this machine has an address inside one of *networks*.
 
-    An empty list is no gate at all, which is what a personal machine wants.
+    An empty list is no check at all, which is what a personal machine wants.
 
     A malformed CIDR blocks rather than being skipped: a typo in a work
     laptop's config must never read as permission to push from a hotel wifi.
@@ -628,13 +627,13 @@ def changed_files(
     """Cached files whose fingerprint differs from what the server acknowledged.
 
     Straight off ccreport_files rather than off the disk: the cache is what
-    holds the records about to be sent, and a file that has grown since it was
+    has the records about to be sent, and a file that has grown since it was
     cached is the next `ccreport` run's business, not this one's.
 
     Archived files are left out. Their records folded into ccreport_archive and
     the rows themselves are gone, so offering one would send a file with no
     records — and the server keys a file on (machine, path) and replaces what it
-    holds, so a `--full` would empty out history it is the only copy of.
+    has, so a `--full` would empty out history it is the only copy of.
 
     So are the files of a tool switched off in `sources`. Each file is one
     tool's, and leaving it off the offer leaves the server's copy as it stands
@@ -657,11 +656,11 @@ def changed_files(
 
 
 def files_naming(conn: sqlite3.Connection, projects: set[str], override) -> set[str]:
-    """Unarchived cached files holding a record that resolves to one of *projects*.
+    """Unarchived cached files with a record that resolves to one of *projects*.
 
     The resolved name, not the stored column: a merge rule can point a record
     at a project it was never logged under, and that is the name `allow` is
-    matched against. DISTINCT because the question is per file and a file holds
+    matched against. DISTINCT because the question is per file and a file has
     thousands of records that answer it the same way.
     """
     rows = conn.execute(
@@ -702,7 +701,7 @@ def repush_scope(
 
     Both lists are substituted together rather than one at a time. A project
     that moved from `allow` to `exclude` moved in two lists at once, and
-    holding either at its stored value would leave a digest that matches
+    keeping either at its stored value would leave a digest that matches
     neither and read the whole corpus as changed.
 
     An unstored `exclude` beside a stored `allow` is the empty list, not an
@@ -743,8 +742,8 @@ def _attribution(timeline, when: datetime) -> dict | None:
 
     None leaves the row out of the payload. A moment before this machine's
     first captured event has no account: the change log is the only thing that
-    can name one, and a placeholder lands on the server as an account of its
-    own, holding real spend under a name no alias can reconcile with the
+    can name one, and a placeholder is stored on the server as an account of its
+    own, with real spend under a name no alias can reconcile with the
     account it belongs to. `ccreport adopt` claims pre-capture history, and
     until it runs those rows stay here.
     """
@@ -760,7 +759,7 @@ def _payload_record(rec: dict, timeline, override) -> dict | None:
     Two things are resolved here rather than on the server. The account, from
     the change log, because a session log names none and the server has no copy
     of this machine's. The project name, through this machine's own override
-    rules, because the server holds none and treats what arrives as final.
+    rules, because the server has none and treats what arrives as final.
 
     None where the change log covers neither — see _attribution.
     """
@@ -789,7 +788,7 @@ def _payload_record(rec: dict, timeline, override) -> dict | None:
         "cwd": rec["cwd"],
         "repo": rec["repo"],
         "dk": rec["dk"],
-        # Only what the session log itself carried. Everything else the server
+        # Only what the session log itself had. Everything else the server
         # prices, so a machine that has not pulled cannot write wrong money.
         "cost": rec["cost"],
         "input_tokens": rec["input_tokens"],
@@ -797,11 +796,11 @@ def _payload_record(rec: dict, timeline, override) -> dict | None:
         "cache_create": rec["cache_create"],
         "cache_read": rec["cache_read"],
         # The two inputs calc_cost needs beyond the counts, which only the log
-        # carries; the server prices the record from them (protocol 6).
+        # has; the server prices the record from them (protocol 6).
         "cache_create_1h": rec.get("cache_create_1h") or 0,
         "fast": bool(rec.get("fast")),
         # The span is read off the log's line order, which the server never
-        # sees, so it travels as this machine derived it.
+        # receives, so it is sent as this machine derived it.
         "req_start": rec["req_start"],
         "req_end": rec["req_end"],
         "source": source,
@@ -825,7 +824,7 @@ def _turns_for(conn: sqlite3.Connection, path: str) -> list[tuple]:
 def _payload_turns(rows: list[tuple], timeline) -> list[dict]:
     """A file's turns as the ingest accepts them, the unattributed ones left out.
 
-    No session id rides along, so there is nothing for redact() to strip: the
+    No session id is sent, so there is nothing for redact() to strip: the
     server reads a turn for its model and its duration, and a session id on a
     restricted project's turn would hand back what its records withheld.
     """
@@ -842,7 +841,7 @@ def _payload_turns(rows: list[tuple], timeline) -> list[dict]:
 
 
 class Built(NamedTuple):
-    """The file objects a batch carries, and what they left behind."""
+    """The file objects a batch contains, and what they left behind."""
 
     files: list[dict]
     unattributed: int
@@ -851,10 +850,10 @@ class Built(NamedTuple):
 def build_files(
     conn: sqlite3.Connection, pending: list[tuple[str, int, int]], timeline, override,
 ) -> Built:
-    """The file objects a batch carries, whole files only, and the records dropped.
+    """The file objects a batch contains, whole files only, and the records dropped.
 
     A file whose every record is unattributed is left out of the batch rather
-    than offered empty. The server replaces what it holds for a (machine, path)
+    than offered empty. The server replaces what it has for a (machine, path)
     pair, so an emptied file erases rows it may be the only copy of, and a file
     that is never offered keeps its watermark and will be offered again.
     """
@@ -888,9 +887,9 @@ def build_samples(conn: sqlite3.Connection, timeline, since: float) -> list[dict
 
     The account is resolved here, the way a record's is: a sample names none —
     it is attributed by its ts against this machine's account log — and the
-    server holds no copy of that log to attribute it with.
+    server has no copy of that log to attribute it with.
 
-    Nothing is redacted. A sample carries a window name, a percentage, a reset
+    Nothing is redacted. A sample has a window name, a percentage, a reset
     time and a model, and none of those is a project or a session, so a
     restricted machine sends the same rows an open one does. The quota is the
     account's, and how full it got is what the merged page is for.
@@ -940,7 +939,7 @@ def build_extra(conn: sqlite3.Connection, timeline, since: float) -> list[dict]:
 
 
 def pack_samples(samples: list[dict], extra: list[dict], label: str) -> list[dict]:
-    """The side-channel requests a batch of samples and readings travels in.
+    """The side-channel requests a batch of samples and readings is sent in.
 
     Their own requests rather than a field on the file batches: a machine whose
     logs have not changed still has new samples to send, and there are no file
@@ -948,7 +947,7 @@ def pack_samples(samples: list[dict], extra: list[dict], label: str) -> list[dic
 
     The two series are zipped into the same requests rather than sent as two
     runs of them. They are the same size and the same shape, and a run that
-    carried both would otherwise open twice as many connections to say so.
+    sent both would otherwise open twice as many connections to say so.
     """
     chunks = max(
         _chunk_count(samples), _chunk_count(extra),
@@ -972,7 +971,7 @@ def _chunk_count(items: list[dict]) -> int:
 def pack_batches(files: list[dict], label: str, max_body: int) -> list[dict]:
     """Split the files into requests that fit *max_body*, never splitting one.
 
-    A file always travels whole, because that is what lets the server delete
+    A file is always sent whole, because that is what lets the server delete
     and re-insert it in one transaction. A single file over the limit still
     goes on its own — the server will answer 413 and name the limit, which is
     a report its owner can act on rather than a retry loop.
@@ -999,7 +998,7 @@ def post_batch(server: ServerConfig, batch: dict) -> dict:
         PushError: the request failed. A 401 and a 409 are terminal — a revoked
             token and a server too old to read this build are both settled until
             somebody acts, and retrying either every interval forever is how a
-            revoked laptop keeps knocking for a week.
+            revoked laptop keeps retrying for a week.
     """
     body = json.dumps({
         **batch,
@@ -1037,7 +1036,7 @@ def post_batch(server: ServerConfig, batch: dict) -> dict:
 def _refusal(exc: urllib.error.HTTPError) -> str:
     """What a refused request is reported as, in the words the person needs.
 
-    A 409 carries the server's own sentence about the two protocol versions;
+    A 409 has the server's own sentence about the two protocol versions;
     printing "409 Conflict" over it would throw away the only part that says
     what to do.
     """
@@ -1083,7 +1082,7 @@ def store_pull(server_url: str, reply: dict, now: float) -> int:
     """Store one pull reply's remainder. Returns the machines it named.
 
     The window totals are summed here rather than on the server: the reply
-    carries per-minute cost buckets, and which rolling windows those answer is
+    has per-minute cost buckets, and which rolling windows those answer is
     pricing.ROLLING_WINDOWS, the list every other window key on this machine is
     derived from. Summing server-side would have frozen that list into the
     protocol.
@@ -1164,7 +1163,7 @@ def store_tiers(reply: dict) -> int:
 
 
 def _identity_of(account_uuid: str) -> dict | None:
-    """The identity columns this machine's log carries for *account_uuid*.
+    """The identity columns this machine's log has for *account_uuid*.
 
     The newest event naming it, so a person whose login email changed is
     written under the address they use now. None where the log has never seen
@@ -1227,7 +1226,7 @@ def push_to(server: ServerConfig, *, full: bool = False, db_path: Path | None = 
     override = build_override_fn()
     overrides = cache_db.get_project_overrides()
     # A policy change re-points what past files should have sent, and the files
-    # that carried the old names are closed logs that will never change again.
+    # that had the old names are closed logs that will never change again.
     # Nothing but a re-push can take a name back off the server.
     policy = policy_hash(server, overrides)
     conn = _read_only(db_path or cache_db.DB_PATH)
@@ -1285,7 +1284,7 @@ def push_to(server: ServerConfig, *, full: bool = False, db_path: Path | None = 
     if account_uuid:
         # On the last batch, and one of its own where there is none: the
         # remainder is computed after the files in the same request are stored,
-        # so a sync reads a server that already holds what it just sent.
+        # so a sync reads a server that already has what it just sent.
         if not batches:
             batches = [{"label": server.label, "files": []}]
         batches[-1]["pull"] = {"account_uuid": account_uuid}
@@ -1346,7 +1345,7 @@ def refresh_cache() -> None:
     when someone last typed `ccreport`, while every attempt reported success —
     the running session's own records were not in the table to offer.
 
-    A database another process holds costs this run its fresh records, not its
+    A database another process has locked costs this run its fresh records, not its
     push: what is already cached still goes out.
     """
     from ccreport import cache_db, scan
@@ -1370,7 +1369,7 @@ def run_once(*, full: bool = False, only: str | None = None,
     gate, so a run that sends nothing parses nothing either.
 
     *pull* asks each server for the spend this machine does not have and stores
-    it, on the same request that carried the push. Off for `ccreport server
+    it, on the same request as the push. Off for `ccreport server
     push`, which is the half that only sends.
     """
     from ccreport import cache_db

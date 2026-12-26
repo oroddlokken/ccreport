@@ -56,7 +56,7 @@ class TestDailyRate:
             _costs([(1, 23.25), (13, 23.25), (14, 23.25), (15, 23.25)]), NOW.date())
         assert front_loaded is not None
         assert even is not None
-        assert front_loaded < even, "the old spike should not carry the rate"
+        assert front_loaded < even, "the old spike should not dominate the rate"
 
     def test_a_spike_today_moves_it_up(self):
         calm = forecast.daily_rate(_costs([(13, 5.0), (14, 5.0), (15, 5.0)]), NOW.date())
@@ -190,7 +190,7 @@ class TestDailyCosts:
         assert forecast.daily_costs([]) == {}
 
     def test_it_uses_the_records_own_cost(self):
-        """Logged where the log carried one, computed where it did not."""
+        """Logged where the log had one, computed where it did not."""
         computed = forecast.daily_costs([self._record(15, None)])
         assert sum(computed["me@work.example"].values()) > 0
 
@@ -204,7 +204,7 @@ class TestBudgetsTable:
         assert cache_db.load_budgets() == {"me@work.example": (200.0, None)}
 
     def test_setting_a_renewal_day_keeps_the_ceiling(self):
-        """Two settings, one row: neither may quietly drop the other."""
+        """Two settings, one row: neither may drop the other."""
         cache_db.save_budget("me@work.example", 200.0, None, 1.0)
         cache_db.save_budget("me@work.example", None, 8, 2.0)
         assert cache_db.load_budgets() == {"me@work.example": (200.0, 8)}

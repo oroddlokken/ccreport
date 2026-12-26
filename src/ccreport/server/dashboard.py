@@ -130,7 +130,7 @@ def week_label(key: str) -> str:
 
 
 def _period_dates(dimension: str, key: str) -> tuple[date, date]:
-    """The first calendar day one period holds and the first day after it.
+    """The first calendar day in one period and the first day after it.
 
     Raises ValueError on a key the period cannot parse. A week is keyed on any
     date it contains and opens on that date's Monday, so the seven URLs of one
@@ -154,7 +154,7 @@ def period_span(dimension: str, key: str) -> tuple[datetime, datetime, list[str]
 
     The days are counted over dates rather than derived from the two bounds: an
     hour of daylight saving inside the period leaves (end - start).days one
-    short of the calendar days the period holds, which drops a column and a
+    short of the calendar days in the period, which drops a column and a
     day of spend off the end of the axis.
     """
     first, stop = _period_dates(dimension, key)
@@ -163,10 +163,10 @@ def period_span(dimension: str, key: str) -> tuple[datetime, datetime, list[str]
 
 
 def containing_periods(dimension: str, key: str) -> dict[str, list[str]]:
-    """The wider periods one period page sits inside, per dimension.
+    """The wider periods one period page is inside, per dimension.
 
     A week is listed under both months and both years it touches, since neither
-    of them holds all of it. A year has nothing wider and answers with an empty
+    of them contains all of it. A year has nothing wider and answers with an empty
     map.
     """
     if dimension == "day":
@@ -541,7 +541,7 @@ def _covered_axis(axis: list[str], merged: list[reports.MergedRecord]) -> list[s
 
 
 def _day_position(axis: list[str]):
-    """Where a record lands on a day axis, or None if it falls outside it."""
+    """The position of a record on a day axis, or None if it falls outside it."""
     index = {day: position for position, day in enumerate(axis)}
     return lambda item: index.get(item.record.day_key())
 
@@ -640,7 +640,7 @@ def _charts(merged: list[reports.MergedRecord], axis: list[str], position_of,
     """The plots a detail page draws over one axis, at most four.
 
     Four rather than one with a toggle: cost, what it went on, what shape the
-    tokens were and how many calls carried them answer different questions, and
+    tokens were and how many calls they came from answer different questions, and
     a reader comparing them wants them on screen together. One scale each — a
     dollar axis and a token axis on one plot would be two charts drawn over
     each other.
@@ -777,7 +777,7 @@ class _Plans:
             self._uuids = sorted({entry.account for entry in entries})
             return
         aliases = db.account_aliases(conn)
-        # Display names, because that is what a folded record carries and what
+        # Display names, because that is what a folded record has and what
         # a breakdown row groups on. The timeline is keyed by uuid, so the two
         # meet here and nowhere else. account_names rather than
         # account_overview: the spend beside a name there costs a dedup scan of
@@ -857,7 +857,7 @@ class StampCache[T]:
     space of one entry per range toggle passes None and needs no bound.
 
     Two threads missing on one key both build. That costs a duplicate query,
-    where holding the lock across a build queues every other key behind one.
+    where keeping the lock through a build queues every other key behind one.
     """
 
     def __init__(self, limit: int | None = None) -> None:
@@ -904,9 +904,9 @@ def cached_build(database: db.Database, days: int, now: datetime | None = None,
     as there are pairs of days, so those views go in the bounded cache.
 
     Keyed on the database path and not on the range alone, because a process
-    can hold more than one — every server test does — and two empty databases
+    can have more than one — every server test does — and two empty databases
     have the same stamp. The preference is in the key because it changes every
-    figure the view holds, and one browser's cookie must not answer another's
+    figure in the view, and one browser's cookie must not answer another's
     request.
     """
     conn = database.connect()
@@ -920,7 +920,7 @@ def cached_build(database: db.Database, days: int, now: datetime | None = None,
 
 
 DETAIL_CACHE_MAX = 96
-"""How many detail pages `cached_detail` holds before the oldest goes.
+"""How many detail pages `cached_detail` keeps before the oldest is evicted.
 
 Chosen against what one weighs rather than picked round: an all-time entry on a
 three-year corpus is its four charts, seven series each over a day per column,
@@ -936,11 +936,11 @@ _DETAIL_CACHE: StampCache[Dashboard] = StampCache(DETAIL_CACHE_MAX)
 def cached_detail(database: db.Database, days: int, scope: Scope,
                   now: datetime | None = None, hide_redacted: bool = False,
                   span: tuple[date, date] | None = None) -> Dashboard:
-    """One entity's page, held the way `cached_build` holds the index.
+    """One entity's page, cached the way `cached_build` caches the index.
 
     Bounded, where `cached_build` needs no bound. Its key space is one entry
     per range toggle per server; this one is one per model, project, machine,
-    account, day, week, month and year the server holds, and a new day arrives
+    account, day, week, month and year the server has, and a new day arrives
     every day.
 
     Raises whatever `build` raises -- a period key that is not a date is a
@@ -958,7 +958,7 @@ def cached_detail(database: db.Database, days: int, scope: Scope,
 
 def _period_records(conn, start: datetime, end: datetime, days: set[str],
                     hourly: bool) -> list[reports.MergedRecord]:
-    """One period's records: the ones whose own calendar day the period holds.
+    """One period's records: the ones whose own calendar day is in the period.
 
     The ts window is a day wider at each end and the day is matched afterwards:
     `day` is the pushing machine's calendar day, and a machine an hour off this
@@ -967,7 +967,7 @@ def _period_records(conn, start: datetime, end: datetime, days: set[str],
 
     A day page loads records one at a time because the hour is what it plots.
     Anything wider plots by day and takes the grouped path, which folds the
-    hour away and hands back a few thousand rows instead of the corpus.
+    hour away and returns a few thousand rows instead of the corpus.
     """
     filters = reports.Filters(since=start - timedelta(days=1), until=end + timedelta(days=1))
     load = reports.load if hourly else reports.load_grouped
@@ -1066,7 +1066,7 @@ def build(conn, days: int, now: datetime | None = None,
         for dimension in (SCOPES if scope is not None else DIMENSIONS)
     }
     # Attached after the fold rather than inside it: a plan cost is not a
-    # property of any record, and breakdown() sees neither the connection the
+    # property of any record, and breakdown() receives neither the connection the
     # timeline is read from nor which account a folded row belongs to. An
     # account page divides by its own plan; every other page divides by all of
     # them, including an account that spent nothing over the span.
@@ -1079,7 +1079,7 @@ def build(conn, days: int, now: datetime | None = None,
                     (start.date(), end.date()), today)
 
     # The By-week, By-month and By-year rows are the only way out of a day page, so a
-    # day nothing was spent on is a dead end without these. Seeded after the
+    # day nothing was spent on has no links out without these. Seeded after the
     # plan columns above, so a stub month draws the dash rather than a whole
     # subscription charged against no spend.
     if scope is not None and scope.is_period:

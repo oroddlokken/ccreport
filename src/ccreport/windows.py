@@ -2,8 +2,8 @@
 
 The samples the status line writes are a percentage and a reset time, so what a
 window cost has to come from the record corpus covering the span it filled
-over. Both halves live here rather than in ccreport.py, because the merged
-server reports the same windows over records it holds itself and cannot import
+over. Both halves are here rather than in ccreport.py, because the merged
+server reports the same windows over records it has itself and cannot import
 a module that draws rich tables.
 
 Nothing here renders. `ccreport.py` turns these into tables and
@@ -33,7 +33,7 @@ if TYPE_CHECKING:
 # timestamp and model.
 
 # Claude Code has been seen sending resets_at = 9999999999 on stdin (a year-2286
-# placeholder), and rows written before this check carry it permanently. The
+# placeholder), and rows written before this check have it permanently. The
 # day of slack over seven is for a span quoted generously, not for a placeholder.
 #
 # Both ends read it from here: statusline._rl_sample refuses to store one, and
@@ -54,7 +54,7 @@ def rl_window_key(resets_at: float) -> float:
     fresh window: the whole-percent gate never applied, and one week of scoped
     history became 80 single-sample instances.
 
-    A minute because real resets land on one; anything finer is fetch latency.
+    A minute because real resets are on one; anything finer is fetch latency.
     Rounded rather than truncated, else a reset at :00 splits across two buckets
     depending on which side of it the jitter fell.
 
@@ -68,7 +68,7 @@ def implausible_reset(sample: dict) -> bool:
     """Whether *sample*'s reset time is too far out to be a window.
 
     The writer refuses these now (statusline._rl_sample), but the sample table
-    is permanent history and rows written before that check carry Claude Code's
+    is permanent history and rows written before that check have Claude Code's
     9999999999 placeholder. Reported as-is they are one window per placeholder,
     resetting in 2286, with a fill time in decades.
     """
@@ -76,7 +76,7 @@ def implausible_reset(sample: dict) -> bool:
 
 
 # A window the tables have never heard of is still reported, under its raw name
-# and after these — the writer's list of windows lives in statusline._rl_samples,
+# and after these — the writer's list of windows is defined in statusline._rl_samples,
 # and a report over permanent history is the wrong place to lose a row or raise
 # over one because the two lists drifted.
 LIMIT_WINDOWS = ("session", "week", "sonnet", "scoped")
@@ -99,7 +99,7 @@ LIMIT_WINDOW_SPAN_S = {
     "scoped": float(pricing.WEEK_WINDOW_S),
 }
 
-# Points a window may already carry when first sampled before the report calls
+# Points a window may already have when first sampled before the report calls
 # it partial. Capture starts at a render, so a point or two of lag is ordinary;
 # past this the peak counts a rise the spend columns never priced.
 PARTIAL_OPENING_PP = 5.0
@@ -128,7 +128,7 @@ RESET_READING_PP = 0.5
 RESET_CLIMB_READINGS = 3
 RESET_CLIMB_STEP_PP = 3.0
 
-# How far a recorded plan change may sit from the fall it explains. A change is
+# How far a recorded plan change may be from the fall it explains. A change is
 # dated by the render that read the new config, or by the receipt date someone
 # typed, neither of which is the instant the quota was rebased — and the falling
 # sample can precede the capture within one render.
@@ -168,7 +168,7 @@ class WindowInstance:
     def peak_ts(self) -> float:
         """When the peak was first reached, not the last sample that matched it.
 
-        A window that sits at its peak for hours filled once; the later samples
+        A window that is at its peak for hours filled once; the later samples
         are the plateau, and counting them as fill time would report the idle
         stretch as part of how fast it got there.
         """
@@ -294,7 +294,7 @@ class WindowInstance:
         return self.resets_at > now
 
     def projected_pct(self, now: float) -> float | None:
-        """Where the latest reading lands by reset time at the current rate.
+        """The percentage at reset time, from the latest reading at the current rate.
 
         Extrapolated from the last sample rather than from *now*, which is only
         used to decide whether the window is still open: both ends of the line
@@ -321,11 +321,11 @@ def window_instances(
     Keyed on (window, model, resets_at) rather than resets_at alone: the scoped
     limit follows whichever model it is scoped to, and two models' weekly
     windows reset together. *samples* must be in ts order — insertion order then
-    carries both the instances and the samples within one.
+    orders both the instances and the samples within one.
 
     The reset time is bucketed to the minute through rl_window_key, and the
     bucket is what the instance reports. Rows written before the writer
-    normalized carry the API's jitter permanently, and grouping them on the exact
+    normalized have the API's jitter permanently, and grouping them on the exact
     float turned one scoped week into 80 single-sample instances. The samples
     keep the float they were stored with; only the instance's identity is
     rounded, so nothing here rewrites what was recorded.
@@ -497,7 +497,7 @@ SPEND_ALL = "*"
 """The SpendIndex series covering every model, whatever family it belongs to."""
 
 # Window types whose quota counts one model family, where the samples do not
-# name it. The scoped window carries its model in the sample; these do not.
+# name it. The scoped window has its model in the sample; these do not.
 _WINDOW_FAMILY = {"sonnet": "sonnet"}
 
 
@@ -544,7 +544,7 @@ class SpendIndex:
     """Deduplicated record cost and token counts, summable over a time range.
 
     Built once per run and queried once per window instance, because instances
-    overlap — every session window sits inside a week window, and summing the
+    overlap — every session window is inside a week window, and summing the
     corpus per instance is quadratic once a year of history has accumulated.
 
     Each family keeps its own timestamps and running totals rather than a column
@@ -563,7 +563,7 @@ class SpendIndex:
     def from_rows(cls, rows: Iterable[SpendRow]) -> SpendIndex:
         """An index over rows a caller read without building records first.
 
-        Five numbers per call is what this class reads; a UsageRecord carries a
+        Five numbers per call is what this class reads; a UsageRecord has a
         project, a session, an account and three date derivations besides, and
         the server was building 83,250 of them per window page to sum three
         columns. Same order requirement as *records*.
@@ -717,7 +717,7 @@ class WindowSpend:
         The reading is "how much of this window's context was already paid
         for". A window with no records behind it has no share rather than a 0%
         one — the same distinction the Spend column draws — and so does one
-        whose span carried output alone.
+        whose span has output alone.
         """
         if not self.observed_input:
             return None

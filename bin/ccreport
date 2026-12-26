@@ -9,7 +9,7 @@ REPO="$BIN/.."
 SRC="$REPO/src"
 
 # Imported rather than run as a script, so CPython caches the bytecode; argv[1]
-# carries the directory to import from and is popped straight back off, and
+# is the directory to import from and is popped straight back off, and
 # argv[0] is the name argparse prints in its usage line. Long form in
 # statusline-command_x.sh.
 #

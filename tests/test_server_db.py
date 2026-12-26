@@ -43,7 +43,7 @@ class TestSchema:
         """REC_COLS drives every SELECT and INSERT; the DDL is what it must match.
 
         Nothing at runtime ties the tuple to the table, so a column added to
-        one and not the other shifts every insert one place and lands here.
+        one and not the other shifts every insert one place and fails here.
         """
         cols = [row[1] for row in conn.execute("PRAGMA table_info(server_records)")]
         assert cols == ["id", *db.REC_COLS[:-9], "dup", *db.REC_COLS[-9:]]
@@ -104,8 +104,8 @@ class TestSchema:
         assert any("COVERING INDEX idx_srec_group" in str(step) for step in plan), plan
 
     def test_a_database_written_before_the_group_index_gains_it(self, tmp_path):
-        """Stamped one below the step that carries it, which is where a server
-        that last ran the previous build sits."""
+        """Stamped one below the step that adds it, which is where a server
+        that last ran the previous build is."""
         path = tmp_path / "server.db"
         first = db.connect(path)
         first.execute("DROP INDEX idx_srec_group")
@@ -206,7 +206,7 @@ class TestSchema:
             second.close()
 
     def test_every_connection_reads_through_a_memory_map(self, conn):
-        """The map is where a report's index reads land, and it is shared where
+        """The map is where a report's index reads go, and it is shared where
         a per-connection page cache is not."""
         assert conn.execute("PRAGMA mmap_size").fetchone()[0] == db.MMAP_SIZE
 
@@ -504,7 +504,7 @@ class TestDedupFlag:
         assert [row[2] for row in self._flags(conn)] == [0, 0]
 
     def test_losing_the_winner_promotes_the_next_copy(self, conn):
-        """The file holding the winner is re-pushed without it."""
+        """The file with the kept copy is re-pushed without it."""
         self._push(conn, "m1", [db.record_to_row(_record())])
         self._push(conn, "m2", [db.record_to_row(_record(machine_id="m2"))])
         self._push(conn, "m1", [db.record_to_row(_record(mid="msg_9", dk="other"))],
@@ -547,7 +547,7 @@ class TestDedupFlag:
         assert conn.total_changes == before
 
     def test_more_keys_than_one_statement_holds_are_all_flagged(self, conn):
-        """The reconcile chunks its VALUES list; the seam must not drop a key."""
+        """The reconcile chunks its VALUES list; the chunk boundary must not drop a key."""
         count = db._RECONCILE_CHUNK * 2 + 1
         rows = [db.record_to_row(_record(mid=f"msg_{n}", dk=f"dk_{n}")) for n in range(count)]
         self._push(conn, "m1", rows)
@@ -607,7 +607,7 @@ class TestProjectAliases:
 
 
 class TestContentStamp:
-    """What the dashboard holds a cached page against."""
+    """What the dashboard checks a cached page against."""
 
     def _push(self, conn, rows, *, path="/p/a.jsonl", mtime_ns=1, size=10, now=500.0):
         db.replace_file_records(conn, "m1", path, mtime_ns, size, rows, now)

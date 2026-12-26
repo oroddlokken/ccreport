@@ -4,7 +4,7 @@ Fetches the B.USD.NOK.SP series from the Norges Bank SDMX-JSON API and stores
 every observation in SQLite. get_rate then answers one date out of that store,
 walking back up to _MAX_WALKBACK_DAYS days when the date itself has no
 observation — a weekend or a Norwegian holiday — and marking the rate estimated
-only when the walk ran past the newest date the store holds.
+only when the walk ran past the newest date in the store.
 """
 
 from __future__ import annotations
@@ -33,9 +33,9 @@ _store: RateStore = cache_db
 """The client cache, until a server says otherwise.
 
 The walk-back, the plausibility band and the negative cache below are the same
-wherever the rows land, and the ccreport server converts every client's records
+wherever the rows are written, and the ccreport server converts every client's records
 to NOK against its own database rather than against whichever client cache the
-operator's machine happens to hold. One indirection here is what keeps that
+operator's machine happens to have. One indirection here is what keeps that
 from becoming a second copy of this module.
 """
 
@@ -60,14 +60,14 @@ _MAX_WALKBACK_DAYS = 10
 
 # A cached rate is permanent: _fetch_span only asks the API for dates with no
 # row, and get_rate's walkback stops at the first date present, sound or not.
-# So one bad value (a 0.0, a misparsed field) silently skews every NOK figure
-# for that date forever. USD/NOK has stayed within roughly 5-12 for as long as
+# So one bad value (a 0.0, a misparsed field) skews every NOK figure
+# for that date forever, with no error. USD/NOK has stayed within roughly 5-12 for as long as
 # the series exists; this band rejects garbage while leaving room for a currency
 # move far outside anything on record.
 _MIN_PLAUSIBLE_RATE = 5.0
 _MAX_PLAUSIBLE_RATE = 20.0
 
-# The B.USD.NOK.SP series carries business days only, so a Saturday or a
+# The B.USD.NOK.SP series has business days only, so a Saturday or a
 # Sunday has no observation to fetch and never will. Treating those dates as
 # permanently answered (by get_rate's walkback to the Friday) is what keeps
 # them out of the missing set; without it every run asked the API for a span
@@ -77,7 +77,7 @@ _MAX_PLAUSIBLE_RATE = 20.0
 # the date, so it is learnt instead: a date the API covered and returned
 # nothing for is stored with this sentinel rate, meaning "asked, no
 # observation exists". _is_plausible_rate rejects it, so it can never collide
-# with a real rate, and it is filtered out before any lookup sees it.
+# with a real rate, and it is filtered out before any lookup reads it.
 _NO_OBSERVATION = 0.0
 
 # How old a date must be before a missing observation counts as final. Norges
@@ -104,7 +104,7 @@ def _is_plausible_rate(rate: float) -> bool:
 
 
 def _is_business_day(d: date) -> bool:
-    """Whether the series can hold an observation for *d* at all."""
+    """Whether the series can have an observation for *d* at all."""
     return d.weekday() < 5
 
 
@@ -166,7 +166,7 @@ def _fetch_api(start: date, end: date) -> tuple[dict[str, float], set[str]]:
 def _read_cached(since: date) -> tuple[dict[str, float], set[str]]:
     """Cached rates from *since* on, split from the dates known to have none.
 
-    The two live in one table under one key, so they come back in one read;
+    The two are in one table under one key, so they come back in one read;
     everything downstream wants them apart, and nothing but this function may
     hand a _NO_OBSERVATION row on as if it were a rate.
     """
@@ -192,8 +192,8 @@ def _load_cached_rates(dates: set[date]) -> tuple[dict[str, float], set[str]]:
     """Load the cached rates any lookup for *dates* could reach, and the gaps.
 
     get_rate walks back up to _MAX_WALKBACK_DAYS, so the earliest usable rate
-    sits that far before the earliest requested date. Everything older is dead
-    weight in a table that grows a row per calendar day forever.
+    is that far before the earliest requested date. Everything older is never
+    read, in a table that grows a row per calendar day forever.
     """
     return _read_cached(min(dates) - timedelta(days=_MAX_WALKBACK_DAYS))
 

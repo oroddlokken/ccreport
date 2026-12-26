@@ -4,7 +4,7 @@ A dependency rather than middleware, because it applies to the pages and not
 to ingest: a machine pushes from a hotel network and its token is what admits
 it, while the machines-and-tokens pages are only ever opened from home.
 
-A mount takes no dependencies, so the static files carry the same check one
+A mount takes no dependencies, so the static files have the same check one
 layer down. Both read the same allowlist through `ip_allowed`.
 """
 
@@ -120,7 +120,7 @@ class OwnFormsOnly:
 
 
 class ImmutableCached:
-    """Adds Cache-Control to static responses whose URL carries an mtime stamp.
+    """Adds Cache-Control to static responses whose URL has an mtime stamp.
 
     pages._asset stamps every asset URL with the file's mtime, so what one URL
     names never changes content — immutable is exact, and saves the browser a

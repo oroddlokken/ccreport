@@ -162,7 +162,7 @@ class TestRequestTiming:
 
 class TestUnknownModel:
     def test_an_unpriced_model_fails_its_file_loudly(self, app, client, token):
-        """A silent zero is a week of money that looks like an idle week."""
+        """A zero stored with no error is a week of money that looks like an idle week."""
         resp = client.post(
             "/v1/ingest", json=sf.batch([sf.record(model="gpt-9-ultra")]), headers=sf.auth(token),
         )
@@ -330,7 +330,7 @@ class TestRateLimitSamples:
         assert db.load_rate_limit_samples(conn) == []
 
     def test_samples_move_the_content_stamp(self, app, client, token):
-        """A push can carry samples and no file, and the window pages read them."""
+        """A push can have samples and no file, and the window pages read them."""
         conn = app.state.db.connect()
         before = db.content_stamp(conn)
         self._push(client, token, [sf.sample()])

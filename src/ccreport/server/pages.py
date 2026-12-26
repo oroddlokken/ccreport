@@ -1,7 +1,7 @@
 """The web UI: machines, minting, revoking and account names.
 
 Server-rendered HTML with no client framework and no build step. Every route
-here sits behind the network allowlist; ingest does not, because a machine
+here is behind the network allowlist; ingest does not, because a machine
 pushes from wherever it is.
 
 Anyone on an allowed network can mint. There is no password.
@@ -34,7 +34,7 @@ templates = Jinja2Templates(directory=str(TEMPLATE_DIR))
 def _asset(name: str) -> str:
     """A /static URL stamped with the file's mtime.
 
-    StaticFiles sends no Cache-Control, which leaves a browser free to hold an
+    StaticFiles sends no Cache-Control, which leaves a browser free to keep an
     old app.css for as long as its own heuristic allows. The stamp is what makes
     an edit reach a tab that is already open. It is read per render rather than
     cached for the process: this server runs from a working tree, where a file
@@ -82,9 +82,9 @@ def index(request: Request, days: int = Query(default=dashboard.DEFAULT_RANGE),
     *days* names. `days` stays in the URL as the range to go back to.
 
     *by* and *metric* are which breakdown table and which chart series the page
-    opens on. They stay out of `cached_build`'s key, because the view carries
+    opens on. They stay out of `cached_build`'s key, because the view has
     every breakdown and both series whichever one is showing — the query string
-    is where they live so a reload lands on the last click rather than back at
+    is where they are stored, so a reload opens on the last click rather than on
     model and cost.
     """
     database = request.app.state.db
@@ -113,7 +113,7 @@ def index(request: Request, days: int = Query(default=dashboard.DEFAULT_RANGE),
 
 
 HIDE_REDACTED_COOKIE = "hide_redacted"
-"""The cookie a browser asking to leave redacted spend out carries.
+"""The cookie a browser asking to leave redacted spend out sends.
 
 A cookie rather than a row: which spend a person wants drawn is a property of
 the screen they are looking at, not of the server, and two people reading the
@@ -122,8 +122,8 @@ login here to hang it off either.
 """
 
 PREF_MAX_AGE_S = 400 * 24 * 60 * 60
-"""How long a stored preference lives. Chrome caps a cookie at 400 days and
-silently shortens anything longer, so this is the longest one that survives."""
+"""How long a stored preference is kept. Chrome caps a cookie at 400 days and
+shortens anything longer with no error, so this is the longest one that survives."""
 
 
 def _hide_redacted(request: Request) -> bool:
@@ -135,7 +135,7 @@ def _hide_redacted(request: Request) -> bool:
 def settings(request: Request, saved: str = Query(default="")):
     """What this browser has asked the dashboard to leave out.
 
-    Registered above the machines, accounts and projects pages it sits beside,
+    Registered above the machines, accounts and projects pages it is listed with,
     and unlike them it writes nothing anyone else can see.
     """
     return templates.TemplateResponse(request, "settings.html", {
@@ -168,8 +168,8 @@ def machines(request: Request, deleted: str = Query(default=""),
              records: int = Query(default=0)):
     """Every machine, with its last push, record count and token state.
 
-    *deleted* and *records* say what the last delete took. They ride in the
-    query string because a redirect carries nothing else and this server has no
+    *deleted* and *records* say what the last delete took. They are in the
+    query string because a redirect has nothing else and this server has no
     session to flash a message through.
     """
     conn = request.app.state.db.connect()
@@ -223,7 +223,7 @@ def rename_machine(request: Request, machine_id: str, label: str = Form("")):
     The records are untouched: what changes is the string every server view
     resolves a machine through, and the dashboard picks it up because
     db.content_stamp reads the stamp this writes. An id nothing was minted for
-    is a 404 rather than a silent no-op, as the machine page already is.
+    is a 404 rather than a no-op with no message, as the machine page already is.
     """
     conn = request.app.state.db.connect()
     if not db.set_machine_label(conn, machine_id, label, time.time()):
@@ -237,12 +237,12 @@ _PROJECTS_CACHE: dashboard.StampCache[list[dict]] = dashboard.StampCache()
 
 
 def _overview(request: Request, cache: dashboard.StampCache[list[dict]], build) -> list[dict]:
-    """One /settings table, held against the stamp every dashboard view is.
+    """One /settings table, cached under the stamp every dashboard view is.
 
     Both queries dedup the whole record table to sum a cost, which is seconds
-    on a corpus of half a million and is the same answer until a push lands or
+    on a corpus of half a million and is the same answer until a push is stored or
     a name is typed. A plan declared to start later in the day is the one thing
-    the stamp does not carry, and it shows at the next midnight.
+    the stamp does not cover, and it shows at the next midnight.
     """
     database = request.app.state.db
     conn = database.connect()
@@ -286,7 +286,7 @@ def _tiers_page(request: Request, account_uuid: str, text: str, **note):
 
     Takes the text rather than reading it back, so a paste that was refused is
     redisplayed as the person typed it. Re-rendering from the stored rows would
-    hand back the document they were trying to replace, with their own work
+    return the document they were trying to replace, with their own work
     gone and the error pointing at a line no longer on screen.
     """
     accounts = {a["account_uuid"]: a
@@ -316,7 +316,7 @@ def tiers(request: Request, account_uuid: str):
 def set_tiers(request: Request, account_uuid: str, timeline: str = Form("")):
     """Replace one account's plan history with the pasted document.
 
-    A document that will not parse is refused whole and handed back with the
+    A document that will not parse is refused whole and returned with the
     reason. Storing the entries it did manage to read would leave a timeline
     that is neither what was there nor what was typed, and nothing on the page
     would say which lines had been dropped.
@@ -328,7 +328,7 @@ def set_tiers(request: Request, account_uuid: str, timeline: str = Form("")):
     reading can tell which it was.
 
     Renders rather than redirects, because that count is the answer and a
-    redirect has nowhere to carry it.
+    redirect has nowhere to put it.
     """
     conn = request.app.state.db.connect()
     accounts = {a["account_uuid"]: a
@@ -377,8 +377,8 @@ def set_project_alias(request: Request, machine_id: str = Form(...), project: st
                       alias: str = Form(""), q: str = Form("")):
     """Name one machine's project, or clear the name back to what it pushed.
 
-    The machine and the project ride in the form rather than in the path: a
-    project name is free text and carries slashes often enough that a path
+    The machine and the project are sent in the form rather than in the path: a
+    project name is free text and contains slashes often enough that a path
     segment would have to be decoded before it could be matched. *q* is the
     list's filter, so that the redirect comes back to the same rows.
 
@@ -398,7 +398,7 @@ def _bad_cidr(networks: str) -> str | None:
     """The first CIDR that will not parse, or None.
 
     Checked here rather than left to the machine: a typo blocks every push from
-    it and the server has nothing to notice the silence with.
+    it and the server has nothing to notice the missing pushes with.
     """
     for item in tokens.csv_list(networks).split(","):
         if not item:
@@ -416,8 +416,8 @@ def mint(request: Request, machine_id: str = Form(...), label: str = Form(""),
          exclude: str = Form("")):
     """Mint a token and show it once, with the command that consumes it.
 
-    The push policy is written into that command and stored nowhere: it lives
-    in the machine's own push.toml, and this is only where it gets typed.
+    The push policy is written into that command and is not stored here: it
+    is in the machine's own push.toml, and this is only where it gets typed.
     """
     conn = request.app.state.db.connect()
     machine_id = machine_id.strip()
@@ -427,7 +427,7 @@ def mint(request: Request, machine_id: str = Form(...), label: str = Form(""),
     elif (bad := _bad_cidr(networks)):
         error = f"{bad} is not a network."
     if error:
-        # The submitted values ride back into the form: a policy that took a
+        # The submitted values are put back into the form: a policy that took a
         # minute to type is not retyped over one bad CIDR.
         return templates.TemplateResponse(
             request, "machines.html",
@@ -498,7 +498,7 @@ def limit_windows(request: Request, days: int = Query(default=dashboard.DEFAULT_
 
     Cached through `limits.cached_build`, on the stamp and the local date the
     dashboard's index is: the records behind it are loaded over the window
-    spans rather than over the range, and that span holds still between pushes.
+    spans rather than over the range, and that span does not change between pushes.
     """
     view = limits.cached_build(request.app.state.db, days)
     return templates.TemplateResponse(request, "limits.html", {
@@ -515,8 +515,8 @@ def limit_window(request: Request, window: str, resets_at: float,
                  stretch: int = Query(default=0)):
     """One window instance: its fill curve, and the work that drew it.
 
-    The model and the account ride in the query string rather than the path.
-    Both can carry a slash — an account renamed on the /settings page is
+    The model and the account are in the query string rather than the path.
+    Both can contain a slash — an account renamed on the /settings page is
     whatever someone typed — and the reset time is what identifies the window
     within them. So does the stretch, which a plan change adds under an
     unchanged reset: a link with none names the curve that opened the window,
@@ -562,7 +562,7 @@ def speed_page(request: Request, days: int = Query(default=dashboard.DEFAULT_RAN
 def delete_machine(request: Request, machine_id: str, confirm: str = Form("")):
     """Remove a machine, its tokens, its ingest state and every record it pushed.
 
-    The typed id is the whole guard: a machine that has pushed holds money
+    The typed id is the whole guard: a machine that has pushed has money
     nothing else on this server has a copy of. A mismatch re-renders the page
     and deletes nothing.
     """

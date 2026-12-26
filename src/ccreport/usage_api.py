@@ -280,7 +280,7 @@ def fetch_usage_api(token: str) -> dict[str, Any]:
         data["sonnet_reset"] = sonnet["resets_at"]
 
     # weekly_scoped model limit (e.g. Fable) → scoped
-    # Lives in limits[]; the scope carries the model's display name.
+    # It is in limits[]; the scope has the model's display name.
     for lim in body.get("limits") or []:
         if lim.get("kind") != "weekly_scoped" or lim.get("percent") is None:
             continue
@@ -362,7 +362,7 @@ def _run_costs_only(session_id: str | None, cwd: str | None) -> None:
 
     The statusline spawns this instead of a full fetch when S/W arrive natively
     on stdin and no fetch-only field (Sonnet, scoped, Extra) can affect the
-    render — see _api_fetch_needed there. Every API-derived column is carried
+    render — see _api_fetch_needed there. Every API-derived column is copied
     over from the existing row, including last_updated, so the TTL and
     staleness markers keep describing the last *real* fetch rather than
     claiming freshness this run did not obtain.
@@ -396,7 +396,7 @@ def _parse_cli_args() -> tuple[bool, int, str | None, str | None, bool]:
     force = "--force" in sys.argv
     raw = "--raw" in sys.argv
     # 30s is generous, which is what a CLI invocation the user is watching wants:
-    # waiting out a slow leader beats printing an error. The statusline passes
+    # waiting out a slow leader is better than printing an error. The statusline passes
     # --wait-timeout 4 instead, because a render that waits prints nothing.
     wait_timeout = 30
     wt = _arg_value("--wait-timeout")
@@ -487,7 +487,7 @@ def main() -> None:
         data["_meta"] = {"fetch_duration_s": fetch_duration, "method": "api"}
 
         try:
-            # The response's own resets_at wins; the flags are the caller's
+            # The response's own resets_at is used; the flags are the caller's
             # native stdin bounds, standing in when this response omitted a
             # window — without any bound compute_costs returns no
             # session_window_cost and the previous window's total survives

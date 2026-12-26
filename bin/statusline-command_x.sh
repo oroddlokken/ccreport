@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Wrapper Claude Code's settings.json points at. Segment defaults live in
+# Wrapper Claude Code's settings.json points at. Segment defaults are in
 # src/ccreport/statusline.py; per-machine CLAUDE_STATUSLINE_* overrides go here.
 
 export CLAUDE_STATUSLINE_SCOPED_THRESHOLD="${CLAUDE_STATUSLINE_SCOPED_THRESHOLD:-0}"
@@ -24,7 +24,7 @@ PY="$REPO/.venv/bin/python"
 
 # Two layouts. A checkout has this file in bin/ beside src/, with the project
 # venv beside both; a wheel install has it in the package's own scripts/ dir,
-# where the import root is the directory holding the package.
+# where the import root is the directory containing the package.
 if [[ ! -d "$SRC/ccreport" ]]; then
   SRC="$REPO/.."
   # The interpreter that owns the package, at <prefix>/bin — three levels above
@@ -45,7 +45,7 @@ fi
 # tokenized and compiled again on every render, before main() even reaches the
 # fast-path check. Importing it instead caches the bytecode and leaves only
 # this one-line -c string to compile. It pops the directory back off argv so
-# the module still sees `-t` at sys.argv[1] the way a script invocation did.
+# the module still finds `-t` at sys.argv[1] the way a script invocation did.
 BOOT='import sys; sys.path.insert(0, sys.argv.pop(1)); from ccreport import statusline; statusline.main()'
 
 # The render and the refresh it spawns import nothing outside the stdlib, which
@@ -56,7 +56,7 @@ BOOT='import sys; sys.path.insert(0, sys.argv.pop(1)); from ccreport import stat
 [[ -x "$PY" ]] || PY="$(command -v python3)"
 if [[ ! -x "$PY" ]]; then
   # No output at all rather than an error line: this is a status bar, and a
-  # message here would sit under every prompt until the machine is fixed.
+  # message here would be shown under every prompt until the machine is fixed.
   exit 0
 fi
 

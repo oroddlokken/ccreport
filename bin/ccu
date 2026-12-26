@@ -9,7 +9,7 @@ REPO="$BIN/.."
 SRC="$REPO/src"
 
 # Imported rather than run as a script, so CPython caches the bytecode; argv[1]
-# carries the directory to import from and is popped straight back off.
+# is the directory to import from and is popped straight back off.
 BOOT='import sys; sys.path.insert(0, sys.argv.pop(1)); sys.argv[0] = "ccu"; from ccreport import ccu; sys.exit(ccu.main())'
 
 # ccu and the usage_api it spawns import nothing outside the stdlib, so any

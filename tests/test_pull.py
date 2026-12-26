@@ -2,7 +2,7 @@
 
 The remainder is what makes the two halves addable. A machine-id exclusion alone
 would double-count a session log present on two machines, so the tests here push
-the same call twice under different machines and check it lands once.
+the same call twice under different machines and check it is counted once.
 """
 
 from __future__ import annotations
@@ -23,7 +23,7 @@ from ccreport.server import pull
 from ccreport.server.factory import create_app
 
 TS = time.time() - 3600
-"""An hour ago, so the pushed calls land inside every rolling window.
+"""An hour ago, so the pushed calls are inside every rolling window.
 
 The server bounds the cost buckets to the longest of them, measured from the
 instant the pull is answered, so a fixed epoch in the past would come back as
@@ -44,7 +44,7 @@ def _no_memo():
 
 @pytest.fixture
 def server(tmp_path):
-    """A server holding one call from the laptop and one from the desk."""
+    """A server with one call from the laptop and one from the desk."""
     app = create_app(sf.config(tmp_path / "srv"))
     client = TestClient(app)
     for machine, label, mid in (("laptop-1", "Laptop", "m-laptop"),
@@ -338,7 +338,7 @@ class TestTheDeclaredTimeline:
         assert cache_db.load_account_events() == after_first
 
     def test_an_entry_deleted_on_the_server_goes_here_too(self, server, client_cache):
-        """Server-wins: the timeline is a document, not rows to merge into."""
+        """The server takes precedence: the timeline is a document, not rows to merge into."""
         self._declare(server, "acct-1", (100.0, "default_claude_pro"), (200.0, "max_20x"))
         push.store_tiers(_reply(server))
         assert len(self._declared()) == 2

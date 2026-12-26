@@ -258,7 +258,7 @@ class TestPayload:
         """The log starts when capture was switched on; before it, nothing knows.
 
         Sent under a placeholder it became an account of its own on the server,
-        holding real spend under a name no alias reaches. `ccreport adopt` is
+        with real spend under a name no alias reaches. `ccreport adopt` is
         the way to claim it.
         """
         _cached_file()
@@ -314,7 +314,7 @@ class TestPayload:
             conn.close()
 
     def test_the_project_is_resolved_through_this_machines_rules(self, tmp_path):
-        """The server holds no merge rules and treats what arrives as final."""
+        """The server has no merge rules and treats what arrives as final."""
         _cached_file()
         rec = self._built(None, override=lambda repo, cwd, project: "merged-target")
         assert rec["project"] == "merged-target"
@@ -726,14 +726,14 @@ class TestAgainstAServer:
         assert push.push_to(config).samples == 0
 
     def test_full_offers_every_sample_again(self, wired):
-        """The recovery command repairs both halves of what the server holds."""
+        """The recovery command repairs both halves of what the server has."""
         _app, _client, config = wired
         self._seed_samples((5.0, TS + 18000))
         push.push_to(config)
         assert push.push_to(config, full=True).samples == 1
 
     def test_a_restricted_machine_sends_them_unchanged(self, wired):
-        """A sample carries no project and no session; there is nothing to strip."""
+        """A sample has no project and no session; there is nothing to strip."""
         from dataclasses import replace
 
         app, _client, config = wired
@@ -874,7 +874,7 @@ class TestRunOnce:
         push.run_once(config_path=config_path, force=True)
         assert cache_db.read_push_attempt(url)[2] is True
         push.run_once(config_path=config_path)
-        assert len(calls) == 1, "a revoked token must not keep knocking"
+        assert len(calls) == 1, "a revoked token must not keep retrying"
 
     def test_the_interval_holds_off_a_run_that_is_not_due(self, config_path, monkeypatch):
         calls = []

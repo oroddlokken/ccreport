@@ -85,7 +85,7 @@ class TestProjectKey:
         ]
 
     def test_cache_writer_and_reader_share_the_suffix(self):
-        # A divergence here is a silent cache miss, so assert they agree.
+        # A divergence here is a cache miss with no error, so assert they agree.
         assert cache_db._cost_summary_suffix(self.CWD) == f":{project_key(self.CWD)}"
         assert cache_db._cost_summary_suffix(None) == ""
         assert cache_db._cost_summary_suffix("") == ""
