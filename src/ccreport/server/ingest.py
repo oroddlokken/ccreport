@@ -117,7 +117,7 @@ class IngestFile(BaseModel):
     records: list[IngestRecord] = Field(default_factory=list)
     turns: list[IngestTurn] = Field(default_factory=list)
     """The file's turn durations, replaced with its records. Empty from a client
-    before protocol 3, which clears what the file held — the same thing that
+    before protocol 3, which clears the turns the file had — the same thing that
     client's re-push does to the request spans."""
     replace: bool = False
     """Store this file even though its fingerprint has not moved.

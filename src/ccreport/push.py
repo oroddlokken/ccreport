@@ -245,7 +245,7 @@ def _write_marker(path: Path, entries: dict, url: str, *, replace_exclude: bool 
 
     *url*'s exclusions are narrowed on the same terms, and *replace_exclude* is
     what says a person typed them: an `exclude` in the fields being written is
-    the list as they meant it, so it replaces what the marker held. Anything
+    the list as they meant it, so it replaces what was in the marker. Anything
     else — a connect, an allow, a network change — says nothing about the
     exclusions, and there the marker's names are added to rather than dropped.
     """

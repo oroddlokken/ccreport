@@ -156,7 +156,7 @@ def remainder(
 _memo: dict[tuple[str, str, float], tuple[tuple, list[MachineRemainder]]] = {}
 """(account, asking machine, bucket floor) -> (content stamp, its remainder).
 
-Held per key rather than per request because a pull between pushes asks the same
+Cached per key rather than per request because a pull between pushes asks the same
 question and the stamp is what says the answer moved. Without it every pull runs
 the fold above on a token-authed endpoint reachable from anywhere.
 """

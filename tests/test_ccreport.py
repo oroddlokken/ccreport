@@ -1211,7 +1211,7 @@ class TestReportAccount:
     @pytest.mark.parametrize("width", [200, 90])
     @pytest.mark.parametrize("rates", [{}, {"2026-06-15": 10.0}])
     def test_every_column_gets_a_cell_in_every_row(self, monkeypatch, width, rates):
-        """Same derived-padding contract the other reports are held to."""
+        """Same derived-padding contract the other reports have."""
         buf = io.StringIO()
         ccr.console = Console(file=buf, width=width, no_color=True)
         tables = []

@@ -128,7 +128,7 @@ message_cost = _tiered_cost(input_tokens,             prices.input,        price
 ### 1-Hour Cache Writes
 
 `cache_create` is the 5-minute write rate (1.25x input). A 1-hour write costs
-`CACHE_WRITE_1H_INPUT_MULTIPLE` (2x) the input rate of the same tier, which held
+`CACHE_WRITE_1H_INPUT_MULTIPLE` (2x) the input rate of the same tier, which was true
 for every Claude model on Anthropic's pricing page on 2026-11-09, so it is one
 ratio in `pricing.py` rather than a key per model. Under the whole-prompt tier
 it is 2x `input_long` once the prompt is over `long_prompt`. The 1-hour count is
@@ -146,7 +146,7 @@ standard. The flag is stored as `fast` beside `cache_create_1h`, and is part of
 the archive's key so a folded day keeps its fast and standard calls apart.
 
 Both fields reach the server in protocol 6, which prices at ingest from them.
-Rows the server already held were priced without them, so `push.RECORD_SHAPE`
+Rows already on the server were priced without them, so `push.RECORD_SHAPE`
 moves every machine's policy digest and the next push re-sends each file once
 with `replace` set.
 
@@ -594,7 +594,7 @@ else:
   writes nothing. Nothing rebuilds this table — it is the only copy of the days
   it covers, and `ccreport server push --full` stops being a way to rebuild a
   server from this machine once it has rows
-  External-tool files are held back at call grain: their original usage and attribution
+  External-tool files are not folded and stay at call grain: their original usage and attribution
   must remain available while model pricing and historical account coverage
   are incomplete. Codex's `archived_sessions` directory is still an input log
   directory and is unrelated to this database archive.

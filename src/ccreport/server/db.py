@@ -1322,7 +1322,7 @@ def replace_file_records(
     now: float,
     turns: Sequence[tuple] = (),
 ) -> None:
-    """Store one file's records and turns, replacing whatever that file held before.
+    """Store one file's records and turns, replacing whatever it had for that file before.
 
     One transaction per file, which is the grain of a push request: a
     partial file would leave the merged history with half a session in it and

@@ -222,7 +222,7 @@ extend-immutable-calls = [
 ]
 
 [tool.ruff.lint.per-file-ignores]
-# Test code is held to a lighter standard than the tool itself:
+# Test code has a lighter standard than the tool itself:
 #   D       — test names document themselves.
 #   S       — tests build throwaway trees under /tmp and assert on them.
 #   ARG     — fixtures and stub methods take arguments they ignore.

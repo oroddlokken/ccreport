@@ -18,7 +18,7 @@ from typing import NamedTuple
 ROOT = Path(__file__).resolve().parent.parent
 
 BANNED = re.compile(
-    r"\b(holds?|holding|carr(y|ies|ied|ying)|lands|landed|sits?|surfaces?|surfaced|lives? in"
+    r"\b(holds?|holding|held|carr(y|ies|ied|ying)|lands|landed|sits?|surfaces?|surfaced|lives? in"
     r"|serves as|silently|quietly|dead|load-bearing|blast radius|seams?|gated|fan(s|ned)? out"
     r"|takes? over|feeds?|sees|wins?|winning|beats?)\b",
     re.IGNORECASE,
@@ -61,6 +61,7 @@ ALLOWED = (
         "*", r"\b[Hh]old(s|ing)? (a|an|the|that) ((exclusive OS|read|writer?|fetch|costs) )?lock\b", _LOCK,
     ),
     Allowed("src/ccreport/cache_db.py", r"another writer holds it", _LOCK),
+    Allowed("*", r"\bheld lock\b|\block is held\b|\bheld (by another writer|the lock)\b", _LOCK),
     Allowed("src/ccreport/server/db.py", r"write transaction a push holds", _LOCK),
     Allowed("src/ccreport/server/db.py", r"transaction migrations\.run holds", _LOCK),
     Allowed("tests/test_usage_cache.py", r"holding the one WAL writer slot", _LOCK),
@@ -90,6 +91,11 @@ ALLOWED = (
     Allowed("tools/make_synthetic_logs.py", r"the reader's whole input surface\b", "a noun: its input"),
     Allowed("justfile", r"find dead code with vulture", "vulture's own term"),
     # Python names.
+    Allowed(
+        "*.py",
+        r'\bheld( = |: list\[|\[[01]\]|\.(conn|append|remove)\b| is (not )?None\b)|"held"'
+        r"|(flock|close)\(held\b|== held$|\bin held( if |:$)|<= held < ", _NAME,
+    ),
     Allowed("src/ccreport/accounts.py", r"^\s+(carried: list\[|carried\.append\(|return carried$)", _NAME),
     Allowed("tests/test_packaging.py", r"^\s+(landed = |assert landed == )", _NAME),
     Allowed("tests/test_server_db.py", r"def hold\(\)|\btarget=hold,", _NAME),
@@ -101,6 +107,7 @@ ALLOWED = (
         r"\bgated(: list\[|\.append\()|return fetched, ages, gated$|assert gated == ", _NAME,
     ),
     # Migration steps.
+    Allowed("src/ccreport/cache_db.py", r"this column held nothing", _HASHED, "_migrate_account_source"),
     Allowed("src/ccreport/cache_db.py", r"^    than carried:", _HASHED, "_migrate_records_file_id"),
     Allowed("src/ccreport/server/db.py", r"only the machine holding$", _HASHED, "_add_request_timing"),
 )

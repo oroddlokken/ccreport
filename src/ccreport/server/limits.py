@@ -106,7 +106,7 @@ class LimitsView:
     running: list[RunningWindow] = field(default_factory=list)
 
     def running_at(self, now: float) -> list[RunningWindow]:
-        """The tiles still true at *now*: a held view outlives a window's reset."""
+        """The tiles still true at *now*: a cached view outlives a window's reset."""
         return [tile for tile in self.running if tile.resets_at > now]
 
 
