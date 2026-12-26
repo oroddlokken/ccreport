@@ -33,6 +33,45 @@ def test_an_invalid_vibe_account_declaration_is_ignored(value, capsys):
     assert "vibe_account_uuid must be a non-empty string" in capsys.readouterr().err
 
 
+def _write_vibe_toml(text):
+    path = sources.vibe_config_path()
+    path.write_text(text)
+    path.chmod(0o600)
+    return path
+
+
+def test_vibe_toml_takes_precedence_per_setting(capsys):
+    project_identity.CONFIG_PATH.write_text(
+        'vibe_account_uuid = "old-account"\nvibe_dedup_key = "old-key"\n'
+    )
+    _write_vibe_toml('vibe_dedup_key = "new-key"\n')
+    assert sources.vibe_dedup_key() == "new-key"
+    assert sources.vibe_account_uuid() == "old-account"
+    assert capsys.readouterr().err == ""
+
+
+@pytest.mark.parametrize("text", ['vibe_dedup_key = ""\n', "vibe_dedup_key = \n"])
+def test_a_bad_vibe_toml_never_falls_back_to_another_key(text, capsys):
+    project_identity.CONFIG_PATH.write_text('vibe_dedup_key = "old-key"\n')
+    _write_vibe_toml(text)
+    assert sources.vibe_dedup_key() is None
+    assert "vibe.toml" in capsys.readouterr().err
+
+
+def test_vibe_toml_is_beside_the_link_and_not_its_target(tmp_path):
+    repo = tmp_path / "dotfiles"
+    repo.mkdir()
+    (repo / "ccreport.toml").write_text("")
+    project_identity.CONFIG_PATH.symlink_to(repo / "ccreport.toml")
+    assert sources.vibe_config_path().parent == project_identity.CONFIG_PATH.parent
+
+
+def test_a_key_file_others_can_read_prints_a_warning(capsys):
+    _write_vibe_toml('vibe_dedup_key = "key"\n').chmod(0o644)
+    assert sources.vibe_dedup_key() == "key"
+    assert "chmod 600" in capsys.readouterr().err
+
+
 def test_vibe_dedup_key_is_a_separate_shared_declaration():
     assert sources.vibe_dedup_key() is None
     project_identity.CONFIG_PATH.write_text(

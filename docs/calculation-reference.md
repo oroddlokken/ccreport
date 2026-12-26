@@ -2351,7 +2351,13 @@ rollups and JSON. Provider, reported cost and logged cost are null. Vibe's logs
 supply no billing account, so the record cache's `account_uuid` is null. Local
 reports render `Mistral Vibe – unknown account` until the user declares one.
 
-The top-level `vibe_account_uuid` key in `ccreport.toml` is an explicit,
+Both Vibe settings are read from `vibe.toml`, beside `ccreport.toml`, so the
+secret stays out of a config file kept in a dotfiles repo. `ccreport.toml` is
+read only for a setting `vibe.toml` does not have. A `vibe.toml` that cannot be
+read, or an invalid value in it, gives no setting rather than the one in
+`ccreport.toml`: an old dedup key would send records the server cannot dedup.
+
+The top-level `vibe_account_uuid` key is an explicit,
 non-empty string containing the stable Mistral account ID. It is the user's
 attestation that one account paid for all retained Vibe history on this
 machine, not a timed login history. ccreport never reads Vibe credentials, calls

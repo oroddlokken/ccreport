@@ -447,7 +447,8 @@ Detailed calculations: `docs/calculation-reference.md`. Read on demand.
 - The client resolves before it sends: a Claude account from `account_events`
   (`accounts.py`, shared with the CLI so a detached push needs no rich), another
   tool's stored `account_uuid`, or Vibe's explicit top-level `vibe_account_uuid`
-  in `ccreport.toml`; and the project name through this machine's own override
+  in `vibe.toml` (`sources._vibe_string_setting` reads `ccreport.toml` only for a
+  setting that file does not have); and the project name through this machine's own override
   rules. The server has no merge rules and treats the pushed name as final. Each
   record also has the machine's UTC offset at that instant, which is what makes
   `server_records.day` the machine's calendar day rather than the server's. A

@@ -317,6 +317,9 @@ def test_snapshot_invalidated_by_upgrade_or_config_change(monkeypatch):
     from ccreport import project_identity
     project_identity.CONFIG_PATH.write_text('repo_roots = ["/work"]\n', encoding="utf-8")
     assert startup.read_preview(ccr._preview_options(args)) is None
+    startup.save_preview(ccr._preview_options(args), "old report")
+    ccr.sources.vibe_config_path().write_text('vibe_account_uuid = "a"\n', encoding="utf-8")
+    assert startup.read_preview(ccr._preview_options(args)) is None
 
 
 def test_preview_and_diagnostics_use_utf8_in_ascii_locale(tmp_path):

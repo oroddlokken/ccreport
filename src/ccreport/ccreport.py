@@ -1925,13 +1925,13 @@ def _withheld(result: "PushResult") -> list[Withheld]:
         "Use [bold]ccreport adopt[/bold] for older Claude history. "
         "Other tools need a known account identity.")
     add(result.unattributed_vibe, "Vibe record", "no known account",
-        "Set [bold]vibe_account_uuid[/bold] in ccreport.toml to the stable Mistral account ID "
+        "Set [bold]vibe_account_uuid[/bold] in vibe.toml to the stable Mistral account ID "
         "for all retained Vibe history on this machine. Vibe pushes also need a shared "
         "[bold]vibe_dedup_key[/bold].")
     add(result.unattributed_turns, "turn", "no known account",
         "Their whole files stay pending. Use [bold]ccreport adopt[/bold] for older Claude history.")
     add(result.unkeyed_vibe, "Vibe record", "no usable dedup key",
-        "Their whole files stay pending. Set [bold]vibe_dedup_key[/bold] in ccreport.toml to the "
+        "Their whole files stay pending. Set [bold]vibe_dedup_key[/bold] in vibe.toml to the "
         "same non-empty secret on every machine whose copies should dedup.")
     models = result.unpriced_vibe_models
     add(result.unpriced_vibe, "Vibe record",
@@ -3976,10 +3976,12 @@ def _preview_options(args: argparse.Namespace) -> dict:
     # different filter, merge policy, tool selection or terminal width.
     from ccreport.update_check import installed_version
 
-    try:
-        config_hash = hashlib.sha256(project_identity.CONFIG_PATH.read_bytes()).hexdigest()
-    except OSError:
-        config_hash = None
+    config_hash = []
+    for path in (project_identity.CONFIG_PATH, sources.vibe_config_path()):
+        try:
+            config_hash.append(hashlib.sha256(path.read_bytes()).hexdigest())
+        except OSError:
+            config_hash.append(None)
     return {
         "version": installed_version(), "config_hash": config_hash,
         "args": {key: value for key, value in vars(args).items() if key != "debug"},

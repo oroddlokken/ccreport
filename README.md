@@ -394,7 +394,7 @@ Cached input and cache writes stay separate from ordinary input, and reasoning
 stays included in output once. Models without a verified price remain
 `unpriced`. Vibe's logs name no historical billing account, so reports show
 `Mistral Vibe – unknown account` until you declare one in
-`~/.config/ccreport/ccreport.toml`:
+`~/.config/ccreport/vibe.toml`:
 
 ```toml
 vibe_account_uuid = "the-stable-mistral-account-id"
@@ -413,9 +413,12 @@ Push also needs `vibe_dedup_key`, a long random secret you generate and copy
 through a password manager to every machine whose copies should dedup. Use the
 same value on those machines; different values intentionally produce different
 wire keys. It is not the account ID, a server token or the redaction `salt`, and
-ccreport never sends it to the server. Treat it as a secret and keep the config
-file readable only by you (`chmod 600 ~/.config/ccreport/ccreport.toml`). Local
-reports do not need it.
+ccreport never sends it to the server. Treat it as a secret: keep `vibe.toml` out
+of any dotfiles repo and readable only by you
+(`chmod 600 ~/.config/ccreport/vibe.toml`). Local reports do not need it.
+
+Both settings also work in `ccreport.toml`, which is read for a setting that
+`vibe.toml` does not have. To move them, copy the values unchanged.
 
 Local reports and push apply the account declaration at read time, so existing
 cache entries and purged-log history gain it without a schema migration. Live
@@ -617,7 +620,8 @@ check: the stored tag is tied to the version it was compared against.
 | `~/.local/share/ccreport/snapshots/` | One daily copy of the above, 14 kept |
 | `~/.local/share/ccreport/vibe-hook/` | Opt-in Mistral Vibe hook events and collector diagnostics |
 | `~/.vibe/logs/session/unified/` | Retained Mistral Vibe journal history, read-only |
-| `~/.config/ccreport/ccreport.toml` | Optional `repo_roots`, `sources`, `vibe_account_uuid` and the shared secret `vibe_dedup_key` |
+| `~/.config/ccreport/ccreport.toml` | Optional `repo_roots` and `sources` |
+| `~/.config/ccreport/vibe.toml` | Optional `vibe_account_uuid` and the shared secret `vibe_dedup_key` |
 
 Not `~/.cache`, despite the file's name: the archive, the account log, the
 rate-limit samples and the push watermarks are not rebuildable from the session

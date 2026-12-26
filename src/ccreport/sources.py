@@ -77,32 +77,54 @@ def parse_sources(names: Iterable[object], origin: str) -> frozenset[str]:
     return frozenset(enabled)
 
 
+def vibe_config_path() -> Path:
+    """vibe.toml, beside ccreport.toml.
+
+    A file of its own because ccreport.toml is one people keep in a dotfiles
+    repo, and the dedup key is a secret. Beside the configured path rather than
+    beside what a symlink resolves to, or it would be in that repo too.
+    """
+    from ccreport import project_identity
+
+    return project_identity.CONFIG_PATH.with_name("vibe.toml")
+
+
 def _vibe_string_setting(name: str) -> str | None:
-    """One top-level Vibe string setting, or None when it is absent or invalid."""
+    """One top-level Vibe string setting, or None when it is absent or invalid.
+
+    vibe.toml takes precedence and ccreport.toml is read only for a name it does
+    not have. A vibe.toml that cannot be read, or has an invalid value, gives no
+    setting: falling back could send records under an old dedup key, and the
+    server cannot dedup those against the right one.
+    """
     import tomllib
 
     from ccreport import project_identity
 
-    path = project_identity.CONFIG_PATH
-    try:
-        with open(path, "rb") as f:
-            raw = tomllib.load(f).get(name)
-    except FileNotFoundError:
-        return None
-    except (tomllib.TOMLDecodeError, OSError):
-        # project_identity.repo_roots already warns about this file.
-        return None
-    if raw is None:
-        return None
-    if not isinstance(raw, str) or not raw.strip():
-        print(f"warning: {path}: {name} must be a non-empty string; ignoring it",
-              file=sys.stderr)
-        return None
-    return raw.strip()
+    own = vibe_config_path()
+    for path in (own, project_identity.CONFIG_PATH):
+        try:
+            with open(path, "rb") as f:
+                raw = tomllib.load(f).get(name)
+        except FileNotFoundError:
+            continue
+        except (tomllib.TOMLDecodeError, OSError) as e:
+            # project_identity.repo_roots already warns about ccreport.toml.
+            if path == own:
+                print(f"warning: {path}: {e}; {name} is not set", file=sys.stderr)
+            return None
+        if raw is None:
+            continue
+        if not isinstance(raw, str) or not raw.strip():
+            print(f"warning: {path}: {name} must be a non-empty string; ignoring it",
+                  file=sys.stderr)
+            return None
+        return raw.strip()
+    return None
 
 
 def vibe_account_uuid() -> str | None:
-    """The explicit Vibe account declaration in ccreport.toml, if one is valid.
+    """The explicit Vibe account declaration, if one is valid.
 
     Vibe's logs name no historical billing account. A declaration is the
     user's attestation that one stable Mistral account ID covers all retained
@@ -120,6 +142,13 @@ def vibe_dedup_key() -> str | None:
     should dedup. It is separate from push tokens and the redaction salt: those
     are per machine or per server and would give copies different keys.
     """
+    path = vibe_config_path()
+    try:
+        if path.stat().st_mode & 0o077:
+            print(f"warning: {path} is readable by other users; run chmod 600 on it",
+                  file=sys.stderr)
+    except OSError:
+        pass  # absent, or unreadable, which reading the setting reports
     return _vibe_string_setting("vibe_dedup_key")
 
 
