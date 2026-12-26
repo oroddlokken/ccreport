@@ -853,6 +853,9 @@ physically doing it. If it cannot, write the verb that names what happens.
 - Leave the source of a migration step as it is, its docstring included:
   `migrations.run` hashes it and refuses to start where the hash changed.
 
+`tests/test_prose_verbs.py` fails on the banned words and prints each file:line.
+Add a literal use to its allowlist with the reason, never a figurative one.
+
 ## Development
 
 `uv` owns the environment: `uv add <pkg>`, `uv add --group dev <pkg>`,
