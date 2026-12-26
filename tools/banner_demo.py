@@ -44,7 +44,7 @@ TOP = (
     f"\033[0;33mmain{RST}"
 )
 
-# The badge sits where the plain model name used to, ahead of the effort level.
+# The badge is where the plain model name used to, ahead of the effort level.
 opus = f"\033[1;97;48;5;93m OPUS 5 {RST}"
 fable = f"\033[1;97;48;5;28m FABLE 5 {RST}"
 print(

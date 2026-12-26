@@ -1,6 +1,6 @@
 """Where spend is heading, per account, against a ceiling if one is set.
 
-Display only. Nothing here notifies, changes colour or holds a threshold state:
+Display only. Nothing here notifies, changes colour or stores a threshold state:
 the number is the feature, and a number that also shouts is a number people
 turn off.
 
@@ -80,7 +80,7 @@ def daily_costs(records) -> dict[str, dict[str, float]]:
 def daily_rate(costs: dict[str, float], today: date) -> float | None:
     """The recent daily spend, weighting recent days more heavily.
 
-    None when fewer than MIN_ACTIVE_DAYS carried any spend.
+    None when fewer than MIN_ACTIVE_DAYS had any spend.
 
     Weighted rather than averaged: the answer people want is what tomorrow
     costs, and a month that opened with one enormous day has already stopped
@@ -135,7 +135,7 @@ def month_forecast(
 def billing_start(now: date, renewal_day: int) -> date:
     """The start of the billing period *now* falls in.
 
-    A renewal day past the end of a short month lands on its last day: a
+    A renewal day past the end of a short month is moved to its last day: a
     subscription renewing on the 31st renews on the 28th in February, and there
     is no 31st to wait for.
     """
@@ -155,7 +155,7 @@ def billing_forecast(
 ) -> Forecast | None:
     """The subscription period, anchored to the renewal day rather than the 1st.
 
-    The usage API's response carries no renewal date — nothing in it names one —
+    The usage API's response has no renewal date — nothing in it names one —
     so the day is configured per account with `ccreport budget set`.
     """
     start = billing_start(now.date(), renewal_day)

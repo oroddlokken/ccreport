@@ -7,10 +7,10 @@ log's line order at parse time and pushed beside the record — and every figure
 is `ccreport.speed.SpeedBucket`'s, so the page and the CLI cannot disagree
 about what a median is or which replies are too short to have a rate.
 
-Only files still on a machine's disk carry timing: an archived file is never
+Only files still on a machine's disk have timing: an archived file is never
 pushed, and a row stored before protocol 3 has no span until a `--full` push
 replaces its file. The page counts the calls it could not time rather than
-leaving them out silently.
+leaving them out without saying so.
 """
 
 from __future__ import annotations
@@ -176,7 +176,7 @@ def build(conn, days: int, now: datetime | None = None, *,
 
 
 CACHE_MAX = 64
-"""How many views `cached_build` holds. The names come from the URL, so without a
+"""How many views `cached_build` keeps. The names come from the URL, so without a
 bound anyone could add entries."""
 
 _CACHE: dashboard.StampCache[SpeedView] = dashboard.StampCache(CACHE_MAX)

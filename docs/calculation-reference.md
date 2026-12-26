@@ -19,7 +19,7 @@
 
 ## 1. Pricing Tables
 
-All pricing data lives in `src/ccreport/pricing.py`. Both `usage_api.py` and
+All pricing data is in `src/ccreport/pricing.py`. Both `usage_api.py` and
 `ccreport.py` import from this shared module (see §7).
 
 ### Structure
@@ -72,7 +72,7 @@ source (§7).
 
 ## 2. Per-Message Cost Calculation
 
-The core cost formula lives in `pricing.py` and is used by both
+The core cost formula is in `pricing.py` and is used by both
 `usage_api.py` and `ccreport.py`.
 
 ### 200K Tier Threshold
@@ -140,7 +140,7 @@ a share of `cache_creation_input_tokens`, never added to it, and is stored as
 
 `usage.speed == "fast"` multiplies the whole message cost, cache writes and reads
 included, by the model's `fast` key (`pricing.FAST_KEY`). Only models with a
-documented fast price carry one: Opus 4.8, Opus 5, Opus 5.5, Fable 5.2 and
+documented fast price have one: Opus 4.8, Opus 5, Opus 5.5, Fable 5.2 and
 Mythos 5.2, all at 2.0. A fast call to a model without the key prices as
 standard. The flag is stored as `fast` beside `cache_create_1h`, and is part of
 the archive's key so a folded day keeps its fast and standard calls apart.
@@ -172,10 +172,10 @@ Each assistant message in JSONL contains:
 }
 ```
 
-Additionally, a JSONL record may carry a `costUSD` field. Where it does, that
+Additionally, a JSONL record may have a `costUSD` field. Where it does, that
 value is the record's cost for every local reader. `scan.py` stores it,
 `aggregate.UsageRecord.cost` reports it, and `pricing.py` totals its windows
-from it. `calc_cost` over the tokens answers only where it is absent. The
+from it. `calc_cost` over the tokens is used only where it is absent. The
 server prices what it ingests itself, and keeps the client's figure in a column
 of its own.
 
@@ -184,7 +184,7 @@ of its own.
 ## 3. Usage API Fetch
 
 `usage_api.py` GETs the OAuth usage endpoint with the token Claude Code already
-holds and maps the response onto the `usage` row (§5.2).
+has and maps the response onto the `usage` row (§5.2).
 
 ### Token Sources
 
@@ -197,7 +197,7 @@ holds and maps the response onto the `usage` row (§5.2).
    costs its own serial `KEYCHAIN_TIMEOUT` while the fetch lock is held
 3. `~/.claude/.credentials.json`
 
-Both sources hold the same JSON, and `_parse_token` takes
+Both sources contain the same JSON, and `_parse_token` takes
 `claudeAiOauth.accessToken` out of it. Steps 1-2 run on darwin only.
 
 ### Request
@@ -242,9 +242,9 @@ arrive as `resets_at` on each quota — nothing derives them from a clock.
 `write_usage_cache` leaves any column the write dict does not name alone, which
 is what keeps a failed cost computation from nulling the cost columns. Quotas
 need the opposite, so `main()` writes the twelve `_API_QUOTA_FIELDS` as explicit
-nulls and lets the response overwrite the ones it carried. The API drops a quota
+nulls and lets the response overwrite the ones it has. The API drops a quota
 that no longer applies — no Sonnet cap on this plan, a scoped limit that lapsed —
-and without the nulls the last reading would outlive the quota it described.
+and without the nulls the last reading would remain after the quota it described.
 
 ### Fields Produced
 
@@ -265,8 +265,8 @@ and without the nulls the last reading would outlive the quota it described.
 }
 ```
 
-All fields are optional — present only when the response carried them. The Extra
-quota has no reset among them: `extra_usage` carries no `resets_at`, and its
+All fields are optional — present only when the response has them. The Extra
+quota has no reset among them: `extra_usage` has no `resets_at`, and its
 `daily` and `weekly` members are null even on an account with Extra enabled, so
 `ccu` draws that section without a reset line.
 
@@ -316,17 +316,17 @@ render path may not open the cache per frame — `_last_tier_change(week_reset)`
 runs before that render writes its own sample, so a rebase is dated from the
 next render on.
 
-Window lengths live in `pricing.py`: `SESSION_WINDOW_S` (5 h, from
+Window lengths are defined in `pricing.py`: `SESSION_WINDOW_S` (5 h, from
 `SESSION_WINDOW_HOURS`) and `WEEK_WINDOW_S` (7 d). A missing or unparseable
 reset gives None; the week then falls back to Monday 00:00 local time. Naive
 ISO strings count as local time — Claude Code's stdin rate limits arrive as
-epoch seconds and reach the pipeline naive, while the usage API sends
+epoch seconds and are passed on naive, while the usage API sends
 offset-aware strings.
 
 ### Cost Buckets
 
 The rolling buckets below are generated, not listed: `pricing.ROLLING_WINDOWS`
-holds each window's key prefix, span and display label, and
+has each window's key prefix, span and display label, and
 `pricing.rolling_cost_keys()` turns that into the `<window>_cost` /
 `<window>_project_cost` pair that `cache_db._USAGE_FIELDS` and the statusline's
 merge list consume. Adding a window means one edit there.
@@ -381,7 +381,7 @@ scoped statusline segment can price its own window. `pricing.model_family()`
 derives the key on both sides: from the record's model ID when accumulating,
 from the quota's display name when reading, with everything outside
 `MODEL_FAMILIES` (haiku, sonnet, opus, fable) sharing one `other` bucket. Every
-path into `week_cost` carries the split — the fresh scan, both cached-file
+path that adds to `week_cost` also adds to the split — the fresh scan, both cached-file
 branches, and the orphaned ccreport records — and it is cached per file in the
 same row as the totals. No other window has one.
 **Missing session window**: without a session reset time there is no window to
@@ -422,7 +422,7 @@ For each `"type": "assistant"` record in a JSONL file:
 
 ## 5. Caching Strategy — Unified SQLite Database
 
-All caching lives in a single SQLite database managed by
+All cached data is in a single SQLite database managed by
 `src/ccreport/cache_db.py`:
 
 - **File**: `~/.local/share/ccreport/cache.db` (`$XDG_DATA_HOME/ccreport/cache.db`)
@@ -453,7 +453,7 @@ new `CREATE TABLE` there gets a row here.
 | `account_events` | Append-on-change log of the signed-in Claude account and its tiers, each row marked `capture` / `backfill` / `adopt` by its `source` (§9) | statusline.py (write), ccreport.py (write §9.5–9.6, read) |
 | `rate_limit_snapshots` | Utilization samples per rate-limit window, keyed by window instance (`resets_at`); a row only when the whole-percent reading moves. Never pruned (§9.7) | statusline.py (write), ccreport.py (read) |
 
-`project_overrides` is local data by design: merges and renames live in the DB,
+`project_overrides` is local data by design: merges and renames are stored in the DB,
 not in code, so they are never committed.
 
 `ccreport_records` is the only table that grows without bound — orphan
@@ -466,7 +466,7 @@ thousands of rows after months of daily use.
 - **Max age**: 600 seconds, checked via `last_updated` column
 - **Early invalidation**: if `session_reset` or `week_reset` time has passed
 - **Written after**: each fresh API fetch via `write_usage_cache()`, which
-  updates only the keys the write dict carries — a column the caller omits keeps
+  updates only the keys the write dict has — a column the caller omits keeps
   its stored value, so a failed cost computation cannot null the cost columns
 - **Read by**: `read_usage_stale()` — the single SELECT of the row. Freshness is
   the predicate `usage_is_fresh(row, max_age)` over that dict, so the statusline
@@ -529,10 +529,10 @@ else:
   dedup keys as 8-byte digests (`_DigestKeys` — the set is only ever compared for
   equality, so it is stored at its smallest), and the `model_family()` of every
   record counted so far. The cost stays in its own column;
-  one home keeps the two from disagreeing. Declared `INTEGER` in `_SCHEMA_SQL`
-  but holds TEXT — SQLite's dynamic typing lets it through unconverted
-- **The families ride with the cursors**: a resume scans appended bytes alone, so
-  the set has to remember what the bytes before the cursor held.
+  storing it once keeps the two from disagreeing. Declared `INTEGER` in `_SCHEMA_SQL`
+  but contains TEXT — SQLite's dynamic typing stores it unconverted
+- **The families are stored with the cursors**: a resume scans appended bytes alone, so
+  the set has to remember what the bytes before the cursor contained.
   `compute_session_usage()` returns it beside the cost (`SessionUsage`);
   `compute_session_cost()` is that cost alone. The purged-JSONL fallback derives
   the same set from the cached records' `model`. §8.1's scoped section reads it
@@ -548,7 +548,7 @@ else:
   fingerprint, which is read-only legacy — a migration costs exactly one render
 - A file that has appeared since the write is only added, so it needs none of
   that. Only whole lines advance `offset`; a writer caught mid-append leaves a
-  partial last line and the next render sees it complete
+  partial last line and the next render reads it complete
 
 ### 5.6 Report Cache
 
@@ -572,7 +572,7 @@ else:
   their cached records are kept in SQLite. `load_all_records()` picks them out of the
   `bulk_load_ccreport_cache()` result — every cached file whose path was not seen on disk
   this run — preserving historic usage data beyond the ~1 month JSONL retention window
-- **Pulled remote costs**: `remote_window_costs` and `remote_day_costs` hold
+- **Pulled remote costs**: `remote_window_costs` and `remote_day_costs` contain
   what a ccreport server said this account's *other* machines spent, written by
   `ccreport server pull` / `server sync` and read by the status line's cost
   windows and by `ccreport -A`. The server computes the remainder by dedup
@@ -587,7 +587,7 @@ else:
   only ever takes a whole file, only one already gone from disk, and only behind
   a cutoff that is the older of `ARCHIVE_MIN_AGE_DAYS` back from local midnight
   and the oldest `rate_limit_snapshots` reading minus one window span. A file
-  whose span holds an `account_events` row is held back, so no archived row
+  whose span contains an `account_events` row is not archived, so no archived row
   straddles a change of account. Identity goes in raw and the account is
   resolved from `min_ts` at read time, which is what keeps `ccreport merge` and
   `ccreport adopt` working on an archived day. `--dry-run` prints the fold and
@@ -606,22 +606,22 @@ else:
   does not — 90 MB re-parsed per call was ~93% of it. Only per-record facts
   come from the cache; the windows are still derived from `now` on every call.
   Both paths resolve a record's cost the same way — the log's `costUSD` where
-  it carried one, `calc_cost` over the tokens otherwise — so which one read a
+  it has one, `calc_cost` over the tokens otherwise — so which one read a
   file cannot change its total. `_rec_cost` is that rule for a cached record
   and `_line_cost` for a parsed line; the orphan pass has only the stored cost
   left to keep. Nothing here writes records back, so files newer than the last
   `ccreport` run cost one parse each
 - **The resolved scope is cached per cwd**: `project_scopes(cwd, name,
-  prefixes)` holds what `pricing.project_scope` worked out, so a cost
+  prefixes)` contains what `pricing.project_scope` worked out, so a cost
   computation with merge rules in play skips `load_ccreport_file_identities` —
   a GROUP BY over every cached record, 0.020s of an 0.085s call. The row
-  carries no fingerprint of its own: it is a pure function of
+  has no fingerprint of its own: it is a pure function of
   `project_overrides` and those identities, and every writer of either
   (`add_project_override`, `delete_project_override`, `invalidate_ccreport`)
   empties the table in the same transaction — except `save_ccreport_files`,
   which empties it only when the batch changes some file's
   (repo, cwd, project) identity; a record write by any other route must clear
-  scopes itself. Reads are salt-gated like every other ccreport reader, so a
+  scopes itself. Reads check the salt like every other ccreport reader, so a
   stale row format degrades a cached scope exactly as it degrades a freshly
   derived one — to the unmerged scope. A row is also ignored when it no longer
   covers the cwd's own project directories, which is what lets a projects dir
@@ -677,7 +677,7 @@ dedup_key = "{message.id}:{requestId}"
 ```
 
 - Both fields must be non-empty for the key to be valid
-- First occurrence wins; subsequent duplicates are skipped
+- The first occurrence is kept; subsequent duplicates are skipped
 
 ### Fallback Identity
 
@@ -696,7 +696,7 @@ log's own key is ever persisted as a file's
 
 Deliberately narrow. Progressive chunks of one streaming message share a
 message id but differ in their token counts, so the fallback keeps them apart —
-collapsing chunks is the real key's job and they carry one. A record with
+the real key is what collapses chunks, and they have one. A record with
 neither a message id nor a single token is never a duplicate: session and
 timestamp alone are not enough to delete a row on.
 
@@ -704,7 +704,7 @@ timestamp alone are not enough to delete a row on.
 
 ## 7. Shared Pricing Module & Maintenance
 
-All pricing data and cost computation lives in a single shared module:
+All pricing data and cost computation are in a single shared module:
 
 ```
 src/ccreport/pricing.py
@@ -836,8 +836,8 @@ The `_200k` keys are optional. If absent, the base rate applies at all context l
 
 ## 8. Display & Formatting
 
-This section covers rendering logic across all display surfaces. Separated
-from computation to keep §1-7 focused on data/logic.
+This section covers rendering logic for the status line, the reports and the
+pages. Separated from computation to keep §1-7 focused on data/logic.
 
 ### 8.1 Statusline (statusline.py)
 
@@ -882,7 +882,7 @@ The payload has no field for the auto-compact window: `context_window_size` is
 the model's full context whatever is configured. `_configured_window` reads the
 setting on slow renders: `CLAUDE_CODE_AUTO_COMPACT_WINDOW`, then the local,
 project and user settings files, where `modelSettings[model].autoCompactWindow`
-beats the top-level `autoCompactWindow` in the same file.
+takes precedence over the top-level `autoCompactWindow` in the same file.
 
 `_compact_window` checks that value on every render. Since Claude Code 2.1.336
 `used_percentage` is `total_input_tokens` over the auto-compact window, so the
@@ -943,9 +943,9 @@ the Sonnet section already rendered.
 session runs, `off` never, and `current` (the default) only when the session has
 spent on the capped model — `_scoped_model_in_use`, which matches the selected
 model's name against `scoped_model` and `model_family(scoped_model)` against the
-families the session's own log carries (§5.5). The second half is what catches a
+families the session's own log has (§5.5). The second half is what catches a
 Task subagent: it runs the model its definition names, spends against that
-model's quota, and never reaches stdin. A quota whose model this build does not
+model's quota, and is never named on stdin. A quota whose model this build does not
 recognize is decided by the selected model alone — its family would be
 `OTHER_FAMILY`, which an ordinary log's `<synthetic>` records already match.
 ```
@@ -960,7 +960,7 @@ The countdown is dropped when it renders identically to W's — the scoped quota
 usually resets with the weekly one, and the clock only earns its space once.
 The pace half stays either way, so the segment still reads standalone:
 "W:62% $1236 2d21h/7d(4d2h) +21% · Fa:9% $312 2d21h/7d -32%".
-Fetch-only — native `rate_limits` on stdin carries `five_hour`/`seven_day` only.
+Fetch-only — native `rate_limits` on stdin has `five_hour`/`seven_day` only.
 
 Extra usage hidden when `s_pct < CLAUDE_STATUSLINE_EXTRA_SESSION_THRESHOLD` (default 60):
 ```
@@ -974,7 +974,7 @@ shown where it still drives something:
 native rate_limits absent (the fetch IS the S/W source):
   ttl_s = 600 - age;  "TTL:{m}m{s}s" while positive — opt-in, needs
                       CLAUDE_STATUSLINE_TTL=1
-  past 0:             silent until age >= 1800 (STALE_GRACE_S), then red
+  past 0:             not shown until age >= 1800 (STALE_GRACE_S), then red
                       "stale:{m}m" — earlier only if check_fetch_backoff()
                       reports a recorded failure
   age >= 3600:        rate-limit line dropped entirely
@@ -982,7 +982,7 @@ native rate_limits present (normal Pro/Max case):
   no TTL at any age
   red "stale:{m}m" only when age >= 3600 AND a fetched field is on screen —
   Sonnet or scoped above threshold, or Extra with spend > 0
-  otherwise silent; S/W stay live however old the fetched fields are
+  otherwise not shown; S/W stay live however old the fetched fields are
 ```
 
 Both the grace and TTL being opt-in come from the same fact: the
@@ -990,7 +990,7 @@ absent-`rate_limits` case is also the session's first render. Claude Code sends
 no `rate_limits` before the session's first API response, so a cache older than
 the 600s interval would flag every cold start red, and the countdown would
 appear only in that pre-first-message window. That render spawns a full refresh
-which lands on the next one. Set `CLAUDE_STATUSLINE_TTL=1` on a plan that never
+whose result the next one shows. Set `CLAUDE_STATUSLINE_TTL=1` on a plan that never
 receives native rate limits, where the countdown tracks the real S/W source.
 
 A displayed `E:$0` does not qualify as on-screen fetched data: some profiles pin
@@ -1014,7 +1014,8 @@ project's summary goes unwritten for as long as that session runs — taking
 `week_model_costs` with it, which has no column of its own (§8.1). The gate is
 `cache_db.is_costs_refresh_blocked()`, the costs lock alone: `is_fetch_blocked()`
 also reports the API error backoff, which `try_acquire_costs_lock` ignores on
-purpose, and consulting it here would starve the summary for the whole backoff.
+purpose, and consulting it here would keep the summary from refreshing for the
+whole backoff.
 
 That render still needs the `*_project_cost` split, and deriving it walks every
 JSONL file in the project. On a 73 MB project whose open session log matches no
@@ -1022,8 +1023,8 @@ fingerprint, that took 0.566 s against an 0.08 s render on two fanless cores. So
 a second read follows the miss, with `COST_SUMMARY_FALLBACK_MAX_AGE` (3600 s) in
 place of the 900 s. Only the split is taken from it: another project's refresh
 moves the row's machine-wide totals without touching this summary. Past an hour
-the cost windows show `$total` alone until a refresh lands. The wider read never
-reaches `_fetch_usage`, which gates the `--costs-only` spawn on the fresh read
+the cost windows show `$total` alone until a refresh is written. The wider read is
+never passed to `_fetch_usage`, which gates the `--costs-only` spawn on the fresh read
 alone. A hit there would suppress the write the fallback stands in for.
 
 **Historic cost line** (separate from rate-limit line):
@@ -1039,7 +1040,7 @@ Each bucket is controlled by an env var and hidden when value rounds to $0:
 | 30D | `CLAUDE_STATUSLINE_30D_COST` | `thirty_day_cost` | on |
 | AT | `CLAUDE_STATUSLINE_AT_COST` | `all_time_cost` | on (shown only when `all_time - thirty_day >= 0.005`) |
 
-The entire historic cost line is gated by `CLAUDE_STATUSLINE_HISTORIC_COST` (default on).
+The entire historic cost line is switched on and off by `CLAUDE_STATUSLINE_HISTORIC_COST` (default on).
 
 **Per-project cost display**: When a project-specific cost is available and
 `ceil(project_cost) < ceil(total_cost)`, the format becomes `LABEL:$project/$total`
@@ -1061,8 +1062,8 @@ leaves the line out. The tag and the gates it passes are §5.7.
 Both on renders `me@work.example (Work AS)`. The source is the newest
 `account_events` capture (§9.1), read after this render's own capture, so a
 `/login` shows up on the render that noticed it. Both toggles off skip the
-SELECT. Nothing renders before the first capture, and a field the event did not
-carry is left out rather than shown as empty parentheses.
+SELECT. Nothing renders before the first capture, and a field the event does not
+have is left out rather than shown as empty parentheses.
 
 **Active sessions count:**
 ```
@@ -1191,7 +1192,7 @@ else:           "{n}"
 ```
 
 **Project name derivation:** `scan.project_for_cwd` names every record from
-the cwd its log carries, for Claude Code, Codex and OpenCode alike, once when
+the cwd in its log, for Claude Code, Codex and OpenCode alike, once when
 the log is parsed:
 
 1. A cwd under Claude Code's scratchpad, `/tmp/claude-<uid>/<encoded>/...`
@@ -1245,7 +1246,7 @@ All ANSI color codes consolidated here:
 ## 9. Account Attribution
 
 Which Claude account paid for a record. Nothing in the data says so directly:
-a session JSONL carries no account field, and the config file holds only the
+a session JSONL has no account field, and the config file contains only the
 account signed in *right now*. Attribution therefore runs off a captured
 timeline of account changes.
 
@@ -1254,13 +1255,13 @@ timeline of account changes.
 - **Source**: the `oauthAccount` object in the config file
   `statusline.py::_config_json_path()` resolves — the first of
   `~/.claude-config/.claude.json`, `~/.claude/.claude.json` and
-  `~/.claude.json` that exists. Which one holds it depends on the install:
-  a Linux machine here carries the `~/.claude/` copy, macOS the `$HOME` one
+  `~/.claude.json` that exists. Which one contains it depends on the install:
+  a Linux machine here has the `~/.claude/` copy, macOS the `$HOME` one
 - **Capture point**: `statusline.py::_capture_account()`, on every
   slow-path render. The render is the only thing that runs often enough to
   catch a mid-session `/login`; there is no hook for it. The file is a quarter
   of a megabyte, so it is reparsed only when its `(path, mtime_ns, size)` differs
-  from the stamp the session memo holds — an account cannot have changed in a
+  from the stamp in the session memo — an account cannot have changed in a
   file nothing rewrote
 - **Stored — identity**: `accountUuid` (stable key), `emailAddress` (label),
   `organizationUuid` + `organizationName` (which split the same address billing
@@ -1297,7 +1298,7 @@ timeline of account changes.
   refreshes `oauthAccount` on `/login` (`profileFetchedAt`), so a tier changed
   server-side reads stale here until the next sign-in
 - **The first row after the columns arrived is not a tier change.** Every event
-  captured before them holds NULL tiers, so the next capture differs and
+  captured before them has NULL tiers, so the next capture differs and
   appends — dated when the tiers were first observed, not when they were set
 - **Never stored**: an `oauthAccount` with no `accountUuid`. A row here is
   permanent history no later render can correct, so a NULL key is refused
@@ -1326,7 +1327,7 @@ Two consequences of doing this at read time rather than parse time:
 ### 9.3 Labels
 
 The email is the bucket label. An email seen under more than one organization
-name carries that name too (`me@example.com (Work AS)`) — one address can front
+name has that name in its label too (`me@example.com (Work AS)`) — one address can belong to
 two separate accounts, and those must not share a bucket. An event with no
 email falls back to its `accountUuid`; a record with no event at all is
 `unknown`.
@@ -1343,7 +1344,7 @@ email falls back to its `accountUuid`; a record with no event at all is
 
 The default combined report (no subcommand) prints daily, monthly, project and
 session, then appends the account table — but only when
-`_accounts_worth_showing()` holds: **more than one distinct account label that
+`_accounts_worth_showing()` is true: **more than one distinct account label that
 is not `unknown`**. The predicate reads the records `main()` already loaded and
 filtered, so the check costs no extra query.
 
@@ -1357,7 +1358,7 @@ the default run declined to volunteer, `unknown` included.
 ### 9.5 Adopting Pre-Capture History
 
 `ccreport adopt` claims the `unknown` bucket for an account. It writes exactly
-one row — `account_events` at `ts = cache_db.ADOPTED_TS` (`0.0`) — carrying the
+one row — `account_events` at `ts = cache_db.ADOPTED_TS` (`0.0`) — with the
 identity copied from the newest real capture. §9.2's rule does the rest: an
 event older than every record on the machine is the one every otherwise
 unattributed record resolves to. No record is rewritten, no cache is
@@ -1369,26 +1370,26 @@ invalidated, and `CACHE_VERSION` stays put.
 | `ccreport adopt --yes` | Same, without the y/N prompt |
 | `ccreport adopt --remove` | Delete the row; that history reads as `unknown` again |
 
-Rules the implementation holds to:
+Rules the implementation follows:
 
 - **The row is a claim, not a capture.** It is stored with
   `source = 'adopt'` and `read_latest_account()` selects `source = 'capture'`,
-  so an adoption can never be copied into a fresh adoption, and a log holding
+  so an adoption can never be copied into a fresh adoption, and a log containing
   nothing but an adoption still reports as never captured
 - **An empty capture log is refused** (exit 1). There is no identity to adopt
-  under until the status line has seen one
+  under until the status line has captured one
 - **It never overrides a real event.** The row is oldest, so every capture keeps
   its own span; the adoption gets only what precedes the first one
 - **`record_account_event` is unaffected.** Its newest-row comparison sorts
-  `ts = 0` last, so a capture still writes on a real change and still stays
-  quiet otherwise
+  `ts = 0` last, so a capture still writes on a real change and still writes
+  nothing otherwise
 - **The preview counts records older than the first capture**, not records
   currently reading `unknown` — the two agree until the first adoption, after
   which the latter is zero and would tell a user re-adopting that there is
   nothing to adopt
 - **`--remove` is idempotent** and exits 0 either way. It is the only `DELETE`
   on this table and can only reach `ts = 0`; captures are permanent, and
-  dropping one would silently mis-attribute every record after it
+  dropping one would mis-attribute every record after it, with no error
 - **Re-adopting under the same identity is a no-op**; under a different one it
   names the existing claim and replaces it after the same confirmation. "Same"
   is `ccreport._same_account`, over the identity columns only — a tier that
@@ -1409,7 +1410,7 @@ a downgrade appears as the line item on the next renewal — so the receipt date
 is the change and the line item is the plan.
 
 `ccreport tiers <file.toml>` writes those dates in. The format is
-`tier_timeline.py`: one `[[tier]]` table per change, carrying `at`, `account`,
+`tier_timeline.py`: one `[[tier]]` table per change, with `at`, `account`,
 and whichever of `seat_tier` / `user_rate_limit_tier` /
 `organization_rate_limit_tier` the plan fills. `docs/plans.example.toml` is a
 worked file.
@@ -1421,9 +1422,9 @@ worked file.
 | `ccreport tiers` | List what is declared |
 | `ccreport tiers --remove` | Delete every declared row; captures are untouched |
 
-Rules the implementation holds to:
+Rules the implementation follows:
 
-- **A declared row is a claim, like an adoption.** It carries
+- **A declared row is a claim, like an adoption.** It has
   `source = 'backfill'`, which `read_latest_account()` and
   `_pre_capture_records` both exclude — a receipt says nothing about who was
   signed in, and a declaration dated after the last render must not become what
@@ -1446,10 +1447,10 @@ Rules the implementation holds to:
   record
 - **A tier is a state, not an event.** `accounts._carried_tiers` carries an
   account's last reading forward across an event that recorded none, and never
-  across a login — an empty tier column is silence, and letting one clear the
-  tier would end every declared stretch at the next render that caught nothing
+  across a login — an empty tier column means no reading, and letting one clear the
+  tier would end every declared stretch at the next render that read no tier
 - **The rollups rebuild once.** `_rollup_fingerprint` hashes the log whole, and
-  `_plan_archive` holds back a purged file whose span straddles any event, so a
+  `_plan_archive` leaves out a purged file whose span straddles any event, so a
   declared change is a boundary there too
 
 The server has the same gap and cannot be fixed by pushing a tier per record:
@@ -1478,7 +1479,7 @@ new period and a month keeps pricing against the rate in force then.
 | `user_rate_limit_tier`, then `organization_rate_limit_tier` | `plan_price` | `default_claude_max_20x` → $200/mo |
 
 `tier_set_price` checks the seat first, and that ordering is the whole point of
-having two maps. A team seat carries a rate-limit tier as readily as a personal
+having two maps. A team seat has a rate-limit tier as readily as a personal
 plan does — this org's seat reads `default_claude_max_5x` — so pricing off that
 field alone charges a seat whatever the personal plan of the same limit costs.
 The two happen to both be $100 today, which is exactly why the ordering has to
@@ -1489,7 +1490,7 @@ are different answers, and a zero beside real spend reads as the second.
 
 **Proration.** A plan changed mid-cycle is billed prorated, so a month is
 priced that way. `TierTimeline.stretches` cuts a span at every declared change
-and hands back `(from, to, tiers)` — contiguous, gapless, and carrying all
+and returns `(from, to, tiers)` — contiguous, gapless, and with all
 three tier fields rather than the resolved one, because the field that prices a
 stretch is not the field that groups it. `pricing.prorated_plan_cost` then
 weights each stretch's monthly rate by its share of the calendar month it falls
@@ -1503,7 +1504,7 @@ would charge one month's rate for six — the month case is the one where the tw
 agree, which is why the whole-server tile is what exposed the difference.
 
 The split is two functions because neither module may gain the other's imports:
-`tier_timeline` holds nothing but the stdlib, and prices live in `pricing.py`.
+`tier_timeline` imports nothing but the stdlib, and prices are in `pricing.py`.
 
 A worked month, February 2026 on the receipts behind this feature: 9 days
 before the first declared entry, 1 day of Pro at $20 and 25 days of Max 5x at
@@ -1514,7 +1515,7 @@ does not void the month.
 prices any span the page shows, summing across the accounts that page covers.
 The `month` breakdown rows get `plan_usd`, `plan_multiple` and `plan_saved`,
 attached after the fold rather than inside it: a plan cost is not a property of
-any record, and `breakdown()` sees neither the connection the timeline is read
+any record, and `breakdown()` receives neither the connection the timeline is read
 from nor which account a folded row belongs to. Only that dimension gets them —
 a model has no subscription behind it, and a day or a week is shorter than the
 thing a plan is billed by.
@@ -1546,23 +1547,23 @@ for whether or not every day of it was worked, and shortening it to the days
 with records would flatter every quiet month. The whole-server page needs no
 bound — its records are all the records.
 
-Two things the wording carries deliberately. A quiet span is worth *less* than
+Two things in the wording are deliberate. A quiet span is worth *less* than
 its plan, and the subline says "less than" rather than printing a minus sign
 where a word belongs. And every figure in it is an API-list valuation, not
 money anybody was charged, which is why the line ends by saying so.
 
 ### 9.7 Rate-Limit Utilization History
 
-`windows.py` holds every calculation in this section: the window instance, its
+`windows.py` has every calculation in this section: the window instance, its
 peak and fill span, the `SpendIndex` that prices a span and counts its tokens,
 and the `WindowSpend` those produce. Nothing there renders, because the merged
-server reports the same windows over the records it holds and cannot import a
+server reports the same windows over the records it has and cannot import a
 module that draws rich tables — `ccreport.py` turns them into tables and
 `server/limits.py` into pages.
 
 `ccreport limits` reads `rate_limit_snapshots` and `account_events` for how full
 each window got and who was drawing on it, plus the records covering the sampled
-span for what the filling cost — a sample carries a percentage and no tokens, so
+span for what the filling cost — a sample has a percentage and no tokens, so
 the two tables cannot price a window on their own. `main()` still routes it
 before the report path, like `overrides` and `adopt`: the window instances bound
 the load to the span they cover, and the default report's unbounded one would be
@@ -1576,8 +1577,8 @@ whichever model it is scoped to, and which model that is can change inside one
 week.
 
 A plan change restarts the percentage against the new allowance and leaves
-`resets_at` where it was, so one reset time can hold two fill curves. The
-instance key carries a **stretch** index for that reason: `rebase_cuts()`
+`resets_at` where it was, so one reset time can have two fill curves. The
+instance key has a **stretch** index for that reason: `rebase_cuts()`
 cuts a group where a reading falls by more than `REBASE_DROP_PP` (5.0) *and* the
 plan history records a change within `REBASE_CHANGE_TOLERANCE_S` (an hour) of
 the fall. Each cut is a row of its own with its own peak, fill span, rate and
@@ -1596,7 +1597,7 @@ The tolerance is an hour because a change is dated by the render that read the
 new config, or by the receipt date someone typed, neither of which is the
 instant the quota was rebased — and §9.7's own defect list aside, the falling
 sample can precede the capture within one render. An hour is wide enough that
-two changes can both sit in range of one fall, which a /login writing a
+two changes can both be in range of one fall, which a /login writing a
 transitional tier seconds before the real one produces; `_change_for` takes the
 one closest to the fall, preferring the later where two tie.
 
@@ -1615,12 +1616,12 @@ An idle session drawing an old reading falls as far, but jumps back instead of
 climbing. On 3833 stored readings the two together find all five quotas that
 started again and nothing else. The cut is one or two readings late.
 `observed_rebase()` has the same rule and answers with the instant of the first
-low reading. A machine sees its own readings alone, so one that missed the climb
+low reading. A machine reads its own readings alone, so one that missed the climb
 can still disagree with the server, which has every machine's.
 
 The table daggers the Reset of a stretch a rebase opened and dates the split in
 a caption, so two rows under one reset time read as what they are. `--json`
-carries the index as `stretch` and the flag as `rebased`.
+has the index as `stretch` and the flag as `rebased`.
 
 Two writer-side defects the reader has to absorb, both found by running this
 report on real data:
@@ -1635,28 +1636,28 @@ report on real data:
   keep their drift forever. The instance reports the bucket, the samples keep the
   float they were stored with
 - **Placeholder reset times.** Claude Code sends `resets_at = 9999999999` on
-  stdin where it has no real one; rows written before the lookahead check carry
+  stdin where it has no real one; rows written before the lookahead check have
   it. `_rl_sample` now refuses anything more than `cache_db.RL_MAX_LOOKAHEAD_S`
   (8 days — one day of slack over the longest real window) past the reading,
-  and `cmd_limits` drops the stored ones after the date/window filters. Silently:
-  the count was printed to stderr for a while, and a note above every run is a
-  line nobody reads twice. Every row carries its reset time, which is what a
-  reader reconciling the table against a stored total needs
+  and `cmd_limits` drops the stored ones after the date/window filters. No count
+  is printed: it went to stderr for a while, and a note above every run is a
+  line nobody reads twice. Every row has its reset time, which is what a reader
+  reconciling the table against a stored total needs
 
 Per instance:
 
 | Field | Meaning |
 |-------|---------|
-| Peak | the fullest reading, raw float as stored. A trailing `*` marks a partial instance: one whose first sample already read `_PARTIAL_OPENING_PP` (5.0) or more, so points filled before capture began. The peak then counts a rise the Spend beside it never priced, and a caption line says so, naming the opening reading and how long the window had been running (`WindowInstance.partial` / `.started_at` / `.unseen_s`, spans from `_LIMIT_WINDOW_SPAN_S`). The mark is on the opening percentage, not on the delay: idle hours before the first render cost nothing. `--json` carries it as `partial`, `window_start`, `unseen_seconds` |
+| Peak | the fullest reading, raw float as stored. A trailing `*` marks a partial instance: one whose first sample already read `_PARTIAL_OPENING_PP` (5.0) or more, so points filled before capture began. The peak then includes a rise that the Spend beside it does not price, and a caption line says so, naming the opening reading and how long the window had been running (`WindowInstance.partial` / `.started_at` / `.unseen_s`, spans from `_LIMIT_WINDOW_SPAN_S`). The mark is on the opening percentage, not on the delay: idle hours before the first render cost nothing. `--json` has it as `partial`, `window_start`, `unseen_seconds` |
 | Samples | how many readings the write gate let through |
-| Fill | first sample → **first** sample at the peak. Hours spent sitting at the peak are plateau, not fill, and the value is a floor: the window may have been filling before the first render saw it |
+| Fill | first sample → **first** sample at the peak. Hours spent at the peak are plateau, not fill, and the value is a floor: the window may have been filling before the first render saw it |
 | pp/h | the rise (peak − **first reading taken**) over the fill span. Wall-clock, so an overnight gap between two renders counts as time the window took to fill — the rate to project a reset with, and the wrong one for "how fast does a working hour spend the quota". `None` (rendered `—`) for one sample or a window that never rose while it was watched, never 0, which would read as "not filling" |
 | Spend | deduplicated record cost over the **fill span**, so it describes the same stretch of time the rise and the rate do. Filtered to one model family for a scoped window (the model the sample names) and for the Sonnet window (scoped by definition); session and week count every model |
 | $/pp | Spend ÷ rise — an exchange rate, not an identity. The rate limit meters something Anthropic does not publish; this prices the points in the only unit this tool has. The footer's is the group's total spend over its total rise, not the mean of the rows: a window that rose one point would otherwise weigh as much as a week that rose forty |
-| Cache | `cache_read ÷ (input + cache_create + cache_read)` over the **fill span**, on the same model family the Spend column is filtered to. Cache reads are the cheapest tokens on the corpus, so the column answers "how much of this window's context was already paid for" and says why two windows with the same peak cost different amounts of quota. Output is left out of the denominator: it is the model's answer, not context that was or was not paid for again. `—` where no record priced the span, for the same reason Spend is — a window with no corpus behind it cached an unknown share, not 0%. The footer's is the group's total reads over its total observed input, not the mean of the rows (`windows.group_cache_hit`). `--json` carries the two counts as `cache_read_tokens` and `observed_input_tokens`, plus the ratio as `cache_hit_share` |
-| Extra | real dollars billed as Extra usage while the window ran, from `extra_usage_snapshots`. Not gated on Hit, and measured over the window's whole span rather than over the fill — see below. `—` where no reading bounds the span, which is unknown and not $0.00; `$0.00` where readings bound it and it did not move. `--json` carries it as `extra_usd` |
+| Cache | `cache_read ÷ (input + cache_create + cache_read)` over the **fill span**, on the same model family the Spend column is filtered to. Cache reads are the cheapest tokens on the corpus, so the column answers "how much of this window's context was already paid for" and says why two windows with the same peak cost different amounts of quota. Output is left out of the denominator: it is the model's answer, not context that was or was not paid for again. `—` where no record priced the span, for the same reason Spend is — a window with no corpus behind it cached an unknown share, not 0%. The footer's is the group's total reads over its total observed input, not the mean of the rows (`windows.group_cache_hit`). `--json` has the two counts as `cache_read_tokens` and `observed_input_tokens`, plus the ratio as `cache_hit_share` |
+| Extra | real dollars billed as Extra usage while the window ran, from `extra_usage_snapshots`. Not limited to windows with a Hit, and measured over the window's whole span rather than over the fill — see below. `—` where no reading bounds the span, which is unknown and not $0.00; `$0.00` where readings bound it and it did not move. `--json` has it as `extra_usd` |
 | Hit | `round(peak) >= 100`. Rounded to match the write gate, which only passes a whole-percent move — 99.6 is the last sample a full window can leave behind |
-| Account / Tier | attributed at `WindowInstance.attributed_at`, via `AccountTimeline.label_at()` / `.tier_at()` — one bisect over the same events, so both answers come off one event. That instant is the plan change that opened the quota where one did, else the first sample. A change opens a quota two ways, and `window_instances` carries the change as `plan_change_at` for both: a stretch `rebase_cuts` cut inside one reset time, and the first instance under a new reset time that opened before the previous instance's reset with a change within `REBASE_CHANGE_TOLERANCE_S` — what a plan change does to the 5-hour window, whose percentage has nothing to fall from (65 stored session instances, two opened early, both beside a change). Attributing at the first sample named the plan the account had just left: the sample precedes the capture by a render, or by 23 ms within one (§9.1), and both are stored. `--json` carries `attributed_at` and `plan_change_at` |
+| Account / Tier | attributed at `WindowInstance.attributed_at`, via `AccountTimeline.label_at()` / `.tier_at()` — one bisect over the same events, so both answers come off one event. That instant is the plan change that opened the quota where one did, else the first sample. A change opens a quota two ways, and `window_instances` stores the change as `plan_change_at` for both: a stretch `rebase_cuts` cut inside one reset time, and the first instance under a new reset time that opened before the previous instance's reset with a change within `REBASE_CHANGE_TOLERANCE_S` — what a plan change does to the 5-hour window, whose percentage has nothing to fall from (65 stored session instances, two opened early, both beside a change). Attributing at the first sample named the plan the account had just left: the sample precedes the capture by a render, or by 23 ms within one (§9.1), and both are stored. `--json` has `attributed_at` and `plan_change_at` |
 
 The spend join takes the full record path (`load_all_records`), not a `SUM` over
 `ccreport_records`: dedup is what makes the number an answer, and summing the
@@ -1668,13 +1669,13 @@ free". So does every window when no corpus loaded at all.
 The Extra join is a different series over a different span (`_ExtraIndex`,
 `_instance_extra`): the window's own opening (`started_at`, or the first sample
 where the type has no derivable span) to its reset, or to now while it is still
-open. Deliberately not the fill span and deliberately not gated on Hit. Credits
-are billed by whichever limit ran out, which is rarely the window being priced —
-this machine's history has a session window filling while the week window it sat
-inside stood at 44%, and a session window sampled at 99.0% that billed $3.42,
-having run out between two renders. Both would read as $0.00 under a Hit gate.
-So the column answers "what was billed while this window ran", and the Hit
-beside it says whether this window is why.
+open. Deliberately not the fill span and deliberately not limited to windows
+with a Hit. Credits are billed by whichever limit ran out, which is rarely the
+window being priced — this machine's history has a session window filling while
+the week window around it was at 44%, and a session window sampled at 99.0% that
+billed $3.42, having run out between two renders. Both would read as $0.00 if
+only windows with a Hit were priced. So the column answers "what was billed
+while this window ran", and the Hit beside it says whether this window is why.
 
 Windows of one type partition the period, so a table's Extra figures sum to what
 that period cost in credits — $6.70 on this machine, the exact cumulative total,
@@ -1695,21 +1696,21 @@ number cannot say:
 - The baseline is the newest reading at or before the window opened and can
   predate it by hours, which pulls spend from before the window into it
 - The series is written on slow renders alone and skipped by every costs-only
-  refresh, so a window can hold no reading at all. Without one at or before the
+  refresh, so a window can have no reading at all. Without one at or before the
   opening (or a $0.00 inside it) and one after that, the answer is `—`
 - 31 days of retention, so an older window is `—` however full it got
 
 Below each table, one caption line per **partial** window, and nothing else. An
-**open** window (`resets_at` in the future) is a row like the closed ones. It had
-a caption of its own for a while — where it stood, the rate, the projected fill
-at reset, what the points left were worth — and the projection is the part that
-did not survive contact: a rate over two adjacent renders carried to a 7-day
+**open** window (`resets_at` in the future) is a row like the closed ones. It
+had a caption of its own for a while — its percentage, the rate, the projected
+fill at reset, what the points left were worth — and the projection was the part
+that was wrong in use: a rate over two adjacent renders extrapolated to a 7-day
 reset read 1595%, and even a sound one answered a question nobody reading the
-table had asked. `--json` carries it as `projected_used_pct`, uncapped and
+table had asked. `--json` has it as `projected_used_pct`, uncapped and
 extrapolated from the last sample (`WindowInstance.projected_pct`), for a caller
 that wants it.
 
-**On the server.** A push carries the same samples (`push.build_samples`,
+**On the server.** A push includes the same samples (`push.build_samples`,
 `server/ingest.py`), stored in `rate_limit_samples` keyed on (machine, window,
 ts). Nothing is redacted on the way: a sample is a window name, a percentage, a
 reset time and a model, and none of those is a project or a session, so a
@@ -1720,8 +1721,8 @@ The merge is what the client cannot do. A quota belongs to an **account**, so
 machine, and two laptops signed into one account contribute readings to one fill
 curve — each drawn as its own trace, with a bucket that machine took no reading
 in left as null rather than 0. The merged group is then cut by
-`rebase_cuts` the way one machine's is, and the stretch rides in the query
-string beside the model and the account: a link carrying none opens the curve
+`rebase_cuts` the way one machine's is, and the stretch is in the query
+string beside the model and the account: a link with none opens the curve
 that opened the window, which is the only one a link written before the split
 could have named. The plan changes it cuts on are the *declared* timeline
 (`_tier_changes`, over `account_tiers`), because that is the only plan history
@@ -1734,8 +1735,8 @@ that series is a reading of one machine's status line and nothing pushes it —
 and no Tier column, since the account log stays on the machine.
 
 A window whose first sample resolves to no tier — an event that predates the tier
-columns, or no event at all — is left out of the tables, silently, like the
-placeholders above (`_tiered`, `cmd_limits`). Its peak and its spend are real
+columns, or no event at all — is left out of the tables without a message, like
+the placeholders above (`_tiered`, `cmd_limits`). Its peak and its spend are real
 readings with no entitlement behind them, and a table is read down a column: the
 row cannot be set beside the one under it. Nothing is deleted, `--json` prints
 every instance, and a run whose every window is untiered exits 1 with a reason
@@ -1748,11 +1749,11 @@ formatting.
 
 More columns than a terminal has room for, so `_fit_columns` drops Tier, then
 Account, then Samples, then Extra until the table fits. Extra is in the list for
-the scoped table alone: its Model column is one the other three do not carry, and
+the scoped table alone: its Model column is one the other three do not have, and
 at 80 columns the first three drops leave it a character short.
 
-**Retention: nothing prunes this table**, decided together with the reader it
-feeds. The write gate holds one instance to ~100 rows, the report's questions are
+**Retention: nothing prunes this table**, decided together with the report that
+reads it. The write gate limits one instance to ~100 rows, the report's questions are
 about all of history — how often a window ever filled — and a window that filled
 a year ago is unreconstructible once dropped: the live percentages were the only
 source. The ~100 assumes normalized reset times; against the raw floats one
@@ -1767,14 +1768,14 @@ could tell.
 no latency field, so every figure is derived from line timestamps
 (`src/ccreport/speed.py`), and every one is an approximation.
 
-### 10.1 What the log carries
+### 10.1 What the log contains
 
 - Each content block of a reply — thinking, text, each tool_use — is its own
   `assistant` line, stamped when that block **finished**. All lines of one reply
   share `message.id` and `requestId`, and repeat the reply's `usage`.
 - The request began at the `user` line before the reply's first block: the
   prompt, or the tool_result it answers.
-- `type: system, subtype: turn_duration` lines carry `durationMs` for a whole
+- `type: system, subtype: turn_duration` lines have `durationMs` for a whole
   turn, prompt to done, tool execution and permission waits included. They name
   no model.
 
@@ -1785,7 +1786,7 @@ start; the first block of a reply (keyed on its dedup key, else its message id)
 fixes `req_start` to it, and every later block moves `req_end` forward. A start
 stamped after the block is dropped rather than read as a negative span.
 `scan.parse_jsonl` stamps the pair on every line of the reply, so whichever line
-survives the read-time dedup carries it. `<synthetic>` replies are never timed.
+is kept by the read-time dedup has it. `<synthetic>` replies are never timed.
 
 | Metric | Formula |
 |---|---|
@@ -1805,7 +1806,7 @@ calls read at an eighth of its rate.
 - `ccreport_records.req_start` / `req_end`, NULL where the log could not say.
   Cache migration step 16 adds the columns, and the `scan._script_hash` change
   re-parses every live file. Records whose log is already gone keep NULL.
-- `ccreport_turns` holds one row per turn line, keyed to its file and cascading
+- `ccreport_turns` has one row per turn line, keyed to its file and cascading
   with it. Archiving a file leaves its turns alone, so turn medians survive an
   archive. A resumed session copies the line into a second log, and the report
   dedups on the line's `uuid`.
@@ -1836,21 +1837,21 @@ per cell, then one per model for the whole range (`period: null`), with
 `CLAUDE_STATUSLINE_TOK_S=1` (default off) adds `N tok/s` to the session segment:
 the output rate of the session's newest finished reply that clears the 100-token
 floor, across the main log and its subagent logs. `pricing._scan_session_file`
-already reads the session incrementally for its cost, and it now also feeds each
+already reads the session incrementally for its cost, and it now also passes each
 reply line, user line and turn end to a per-file `speed.ReplyTracker`. That
 tracker applies RequestClock's rule a line at a time and is stored in the file's
 cursor, so a reply that spans two renders is rated whole. A reply counts as
 finished when the next reply starts or a turn ends, because until then a later
-block can still move its end. The value travels in `_Fetched.last_rate`
+block can still move its end. The value is stored in `_Fetched.last_rate`
 (`_FAST_CACHE_SCHEMA` 9), and `_SESSION_STATE_VERSION` 4 makes stored session
 states reparse once. No render reads the record cache for it.
 
 ### 10.6 Server
 
-Protocol 3 carries the timing. `push._payload_record` sends each record's
+Protocol 3 added the timing. `push._payload_record` sends each record's
 `req_start` and `req_end` as this machine derived them: the span is read off
-the log's line order, and the server never sees the log. Each file object also
-carries `turns`, one entry per `ccreport_turns` row with uuid, ts, model,
+the log's line order, and the server never receives the log. Each file object also
+has `turns`, one entry per `ccreport_turns` row with uuid, ts, model,
 duration and the account the change log resolves at that instant. A turn sends
 no session id and no project, so `redact()` has nothing to strip. A turn that no
 account event covers stays on the machine, like a record.
@@ -1867,8 +1868,8 @@ by a protocol-2 client, has NULL timing until its machine runs
 `speed.SpeedBucket`, giving one row per model and one per machine label under it
 when more than one machine contributed. The calls come from
 `reports.load_speed`, which goes through `_dedup_clause` like every count. A call
-two machines pushed is timed once, on the copy that won the dedup. Turns are
-deduped on uuid, first rowid wins. Every call is counted, timed or not, so a row
+two machines pushed is timed once, on the copy that the dedup kept. Turns are
+deduped on uuid, and the first rowid is kept. Every call is counted, timed or not, so a row
 can say what share of its calls was measured. Archived sums have no server-side
 counterpart, so every figure on the page is a median.
 
@@ -1930,7 +1931,7 @@ Counts must be nonnegative integers; cache reads cannot exceed input, reasoning
 cannot exceed output, and a provided total must equal input plus output.
 Nonzero `cache_write_input_tokens` is explicitly unsupported until its rollout
 accounting is verified. Such records are skipped with a diagnostic, rather
-than guessed into a token category or silently given a free write price.
+than guessed into a token category or priced as a free write.
 
 ### 11.2 Projects, accounts and durable storage
 
@@ -1947,7 +1948,7 @@ Records preserve `source`, `account_uuid`, `thread_id` and
 account ID and thread ID in their grouping key. Parser and pricing changes
 invalidate the appropriate cached views through the existing fingerprints.
 Purged Codex logs retain their individual cached calls; `ccreport archive`
-holds them back so later price or attribution corrections still have the
+leaves them out so that later price or attribution corrections still have the
 original per-call data. A file in Codex's `archived_sessions` directory remains
 a discoverable source log, not a ccreport database archive row.
 
@@ -1969,8 +1970,8 @@ Claude per-category 200K calculation; that rule is unchanged. Service-tier
 premiums and GPT-5.5 session-wide repricing are not inferred from these logs.
 
 Only verified dated prices are used. A call before its model's earliest
-verified pricing period remains unpriced; no later rate is silently projected
-backwards. `codex-auto-review` remains unpriced because its underlying model
+verified pricing period remains unpriced; no later rate is applied to earlier
+calls. `codex-auto-review` remains unpriced because its underlying model
 has not been established. Its calls and tokens still appear in reports. Rows
 containing only unpriced calls say `unpriced`; a mixed row marks its known-cost
 subtotal with `*`, and a report note gives the number of unpriced calls. JSON
@@ -1987,7 +1988,7 @@ Rate and product references, verified 2026-10-15:
 
 ### 11.4 Server and Claude quota isolation
 
-The push protocol carries source, thread ID and reasoning alongside the
+The push protocol has source, thread ID and reasoning alongside the
 account ID and token counts. Codex calls with no logged account remain local;
 an unknown model price causes the server to reject the whole offered file,
 without advancing that file's watermark. Normal redaction policies still
@@ -2021,7 +2022,7 @@ Claude fixtures retain their original format and defaults.
 ## 12. OpenCode Usage
 
 `opencode_scan.py` supplies normalized records through the same `scan.py` writer
-as Claude Code and Codex. `sources.py` holds the small, explicit source policy
+as Claude Code and Codex. `sources.py` has the small, explicit source policy
 and the `SourceUnit` contract; adding a source does not change which tool owns
 Claude's account timeline or quota windows. `ccreport model --tool opencode`
 selects OpenCode models, and `ccreport tool` compares the tools. JSON preserves
@@ -2035,7 +2036,7 @@ V1 `session`, `project`, `message` and `part` metadata inside one transaction.
 It projects usage and identity fields; message text, tool arguments, account
 rows and credentials are not imported.
 
-Committed changes can live in SQLite's WAL without changing the main file's
+Committed changes can be in SQLite's WAL without changing the main file's
 mtime or size. Each session therefore becomes a virtual `SourceUnit` with a
 stable path and a fingerprint of its normalized records. The fingerprint
 covers token counts, model/provider, timestamps, thread/project identity and
@@ -2203,7 +2204,7 @@ reports, which stops at that day's midnight, the last day is included.
 | 5-hour limit, weekly limit | Distinct `session` or `week` reset times with a sample in range, and those where `hit_limit`. The time runs from the window opening to the first sample at 100%, fastest window first; with no hit, to the peak of the fullest one. After a mid-window plan change it runs from the first sample on the new plan |
 
 A card with no data is omitted. An `account_events` row with no tier is skipped
-as silence unless its source is `backfill`, which declares a plan that ended.
+as no reading unless its source is `backfill`, which declares a plan that ended.
 
 `-A` adds the pulled day rows to the totals, models, projects, days and plan
 value. They have no session or hour, so those figures stay local. A row pulled
@@ -2212,9 +2213,9 @@ models, and the command says so until the next pull replaces it.
 
 `--as SERVER` picks the push.toml entry whose URL contains SERVER and folds every
 project that server gets unnamed (`push.names_project`, the predicate `redact`
-applies) into one `Other projects` row, along with pulled rows that carry no
+applies) into one `Other projects` row, along with pulled rows that have no
 project. This happens before the projects are counted, so the persona and the
-project count see one project in place of the hidden ones; totals do not move.
+project count use one project in place of the hidden ones; totals do not move.
 `--exclude PROJECT` folds into the same row every project whose name contains
 PROJECT, ignoring case. It repeats, and adds to what `--as` hides.
 

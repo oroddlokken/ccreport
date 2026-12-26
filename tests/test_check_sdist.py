@@ -37,7 +37,7 @@ def _make_tarball(
     members: tuple[str, ...] = CLEAN_MEMBERS,
     payload: bytes = b"x",
 ) -> Path:
-    """Write a gzipped tarball whose members sit under a single root dir."""
+    """Write a gzipped tarball whose members are under a single root dir."""
     src = path.parent / "build"
     with tarfile.open(path, "w:gz") as tar:
         for member in members:
@@ -82,7 +82,7 @@ class TestAccepts:
 
 
 class TestRejects:
-    """Tarballs carrying what the include-list exists to keep out."""
+    """Tarballs containing what the include-list exists to keep out."""
 
     def test_swept_in_issue_store_fails(self, tmp_path: Path) -> None:
         """.dogcats is 2.9 MB of issue store, and hatchling would ship it."""
@@ -112,7 +112,7 @@ class TestRejects:
         assert "ceiling" in result.stderr
 
     def test_tarball_without_the_package_fails(self, tmp_path: Path) -> None:
-        """An sdist holding no src/ passes size and entries while being useless."""
+        """An sdist with no src/ passes size and entries while being useless."""
         path = _make_tarball(
             tmp_path / f"{ROOT}.tar.gz",
             tuple(m for m in CLEAN_MEMBERS if not m.startswith("src/")),

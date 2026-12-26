@@ -4,7 +4,7 @@ Only a Homebrew install is checked, because it is the only one this can name
 the upgrade command for. A git checkout pulls, a `uv tool install` reinstalls,
 a bare wheel is replaced by whoever put it there — each updates by a route
 that has nothing to do with `brew upgrade`, so for those the check answers
-nothing and the status line stays quiet.
+nothing and the status line shows no update line.
 
 Run detached, never from a render: the request takes as long as the network
 takes. `statusline.py` spawns `python3 -m ccreport.update_check` when the
@@ -27,7 +27,7 @@ from pathlib import Path
 
 # The release track. `vX.Y.Z` tags publish a GitHub Release and a wheel, and
 # the tap's formula points at that wheel, so the newest tag is what a
-# `brew upgrade` would land on.
+# `brew upgrade` would install.
 UPSTREAM_REPO = "oroddlokken/ccreport"
 
 # What the status line tells the user to run. Fully qualified, because the tap
@@ -36,7 +36,7 @@ BREW_FORMULA = "oroddlokken/tap/ccreport"
 
 # How old the stored answer may be before the status line stops trusting it.
 # Longer than the check interval by enough to survive a laptop that was closed,
-# short enough that a fortnight of failed checks goes quiet rather than
+# short enough that a fortnight of failed checks shows no line rather than
 # repeating a version that has had time to become wrong.
 UPDATE_MAX_AGE_S = 129_600  # 1.5 days
 
@@ -49,11 +49,11 @@ _VERSION_RE = re.compile(r"\A[vV]?(\d+(?:\.\d+)*)")
 
 
 def is_brew_install() -> bool:
-    """Whether the package this module belongs to sits inside a Homebrew keg.
+    """Whether the package this module belongs to is inside a Homebrew keg.
 
     The path is resolved first: the formula installs into `libexec` under
     `opt/ccreport`, which is a symlink into the Cellar, and only the resolved
-    path carries the version directory that names the keg.
+    path has the version directory that names the keg.
     """
     parts = Path(__file__).resolve().parts
     return any(parts[i : i + 2] == _CELLAR_SEGMENTS for i in range(len(parts) - 1))

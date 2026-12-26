@@ -75,7 +75,7 @@ class TestBuild:
         view = speed.build(app.state.db.connect(), 7, NOW)
         (group,) = view.groups
         assert group.total.model == MODEL
-        # a, b, shared, old and c: the desk's copy of `shared` loses the dedup.
+        # a, b, shared, old and c: the desk's copy of `shared` is dropped by the dedup.
         assert group.total.calls == 5
         assert group.total.requests == 4
         assert group.total.latency_mid == pytest.approx(15.0)

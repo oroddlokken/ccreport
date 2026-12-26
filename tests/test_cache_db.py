@@ -52,8 +52,8 @@ CREATE TABLE ccreport_records (
     cache_create INTEGER NOT NULL, cache_read INTEGER NOT NULL);
 """
 
-# account_events as it looked before the tier columns, holding one capture. The
-# schema script's CREATE TABLE IF NOT EXISTS sees the table and leaves it alone,
+# account_events as it looked before the tier columns, with one capture. The
+# schema script's CREATE TABLE IF NOT EXISTS finds the table and leaves it alone,
 # so only the ALTERs in _ADDED_COLUMNS can widen this.
 _PRE_TIER_ACCOUNT_EVENTS_SQL = """
 CREATE TABLE account_events (
@@ -257,7 +257,7 @@ class TestSchemaVersionGate:
     """PRAGMA user_version gates the bootstrap every process pays on first touch.
 
     These lean on the autouse isolate_cache_db fixture for DB_PATH; reopening
-    the same file with _conn cleared is what a second process sees.
+    the same file with _conn cleared is what a second process gets.
     """
 
     @staticmethod
@@ -566,7 +566,7 @@ class TestLocks:
 
     def test_a_busy_database_is_a_refusal_not_a_traceback(self, db):
         """Callers run with stderr at /dev/null; raising here loses the refresh."""
-        db.execute("PRAGMA busy_timeout = 50")  # don't sit out the real 10 s
+        db.execute("PRAGMA busy_timeout = 50")  # don't wait the real 10 s
         other = sqlite3.connect(str(cache_db.DB_PATH), timeout=0.05)
         other.execute("BEGIN IMMEDIATE")
         try:
@@ -977,11 +977,11 @@ class TestCcreportRows:
         assert set(_CCR_COLS) <= _columns(db, "ccreport_records")
 
     def test_every_record_column_is_written_and_read_back(self, db):
-        """No column of _CCR_COLS is silently NULLed on the way through.
+        """No column of _CCR_COLS is NULLed on the way through with no error.
 
         A column present in the SELECT but missing from the INSERT reads back
         as None, which a round-trip of one hand-written record only catches if
-        that record happens to carry a truthy value for it — so assert the
+        that record happens to have a truthy value for it — so assert the
         stored row directly.
         """
         save_ccreport_file(self.PATH, 111, 222, [self.RECORD])
@@ -1002,7 +1002,7 @@ class TestCcreportRows:
         walking _CCR_COLS by name cost a slice, a zipped dict, a comprehension
         and a list per row, so the record dict is one literal indexed straight
         off the row. Nothing at runtime ties those indices back to the tuple:
-        a column added to _CCR_COLS and not to the literal lands here.
+        a column added to _CCR_COLS and not to the literal fails here.
         """
         row = ("/p/a.jsonl", *range(len(_CCR_COLS)))
         record = cache_db._group_by_file([row])["/p/a.jsonl"][0]
@@ -1140,7 +1140,7 @@ class TestScopedCcreportLoaders:
         assert cache_db.prefix_range(prefix) == expected
 
     def test_an_empty_prefix_is_refused(self):
-        # Silently scanning the whole table is the bug this exists to prevent.
+        # Scanning the whole table with no error is the bug this exists to prevent.
         with pytest.raises(ValueError):
             cache_db.prefix_range("")
 
@@ -1453,7 +1453,7 @@ class TestCcreportRollupReadPath:
         assert set(by_file) == {self.LIVE, self.GONE}
 
     def test_the_row_order_is_insert_order(self, corpus):
-        """Dedup keeps the first occurrence, so the order decides the winner."""
+        """Dedup keeps the first occurrence, so the order decides which is kept."""
         by_file = cache_db.load_ccreport_records_since(0.0)
         assert [r["mid"] for r in by_file[self.LIVE]] == ["old", "new"]
 
@@ -1531,7 +1531,7 @@ class TestCcreportRecordsInRange:
         }
 
     def test_the_row_order_is_insert_order(self, corpus):
-        """Dedup keeps the first occurrence, so the order decides the winner."""
+        """Dedup keeps the first occurrence, so the order decides which is kept."""
         by_file = cache_db.load_ccreport_records_in_range(None, None)
         assert [r["mid"] for r in by_file[self.LIVE]] == ["a", "b", "c"]
 
@@ -1705,7 +1705,7 @@ class TestFlatPricingVariantsMigration:
 
     @pytest.fixture
     def migrated(self, tmp_path, monkeypatch):
-        """A DB carrying the pre-existing migration flags, then reopened."""
+        """A DB with the pre-existing migration flags, then reopened."""
         monkeypatch.setenv("CLAUDE_CACHE_SNAPSHOT_DISABLE", "1")
         monkeypatch.setenv("CLAUDE_CACHE_SNAPSHOT_DIR", str(tmp_path / "snaps"))
         path = tmp_path / "cache.db"
@@ -1968,7 +1968,7 @@ class TestRecordsFileIdMigration:
 class TestDedupKeysRebuildWithOrphans:
     """A parentless dedup key must not take the whole migration down.
 
-    The old table was written with foreign_keys OFF for years, so real DBs carry
+    The old table was written with foreign_keys OFF for years, so real DBs have
     rows whose file_costs parent is gone. Copying those into the new table under
     foreign_keys ON raised IntegrityError before the migration's own
     foreign_key_check could report it, and every ccreport run died in
@@ -1979,7 +1979,7 @@ class TestDedupKeysRebuildWithOrphans:
     def orphaned(self, tmp_path, monkeypatch):
         """An old-shaped DB with one live dedup key and one orphan.
 
-        The pk-order flag is seeded so the open itself is quiet; the test clears
+        The pk-order flag is seeded so the open itself prints nothing; the test clears
         it and runs the migration by hand.
         """
         monkeypatch.setenv("CLAUDE_CACHE_SNAPSHOT_DISABLE", "1")
@@ -2163,7 +2163,7 @@ class TestSanityCheck:
         tmp_path,
         monkeypatch,
     ):
-        """The check rides the snapshot, so deferring one defers the other."""
+        """The check runs with the snapshot, so deferring one defers the other."""
         monkeypatch.setenv("CLAUDE_CACHE_SNAPSHOT_DIR", str(tmp_path / "snaps"))
         monkeypatch.setattr(cache_db, "DB_PATH", tmp_path / "cache.db")
         monkeypatch.setattr(cache_db, "_conn", None)
@@ -2315,7 +2315,7 @@ class TestDailySnapshot:
 
         Every statusline render writes cache.db, and each write restarts the
         copy from page 1 — with no cap the detached refresh that owns the daily
-        snapshot can sit there for the rest of the run.
+        snapshot can stay there for the rest of the run.
         """
         stepped = _SteppedBackup([100, 90] * 8)
         assert cache_db._maybe_snapshot(cast("sqlite3.Connection", stepped)) == (None, False)
@@ -2375,7 +2375,7 @@ class TestDailySnapshot:
 class TestSnapshotRetention:
     """Recent copies stay daily; older ones thin to the last day of each week.
 
-    The bands are read off the file names, so these cases carry their own clock
+    The bands are read off the file names, so these cases have their own clock
     and none of them depends on the day the suite runs.
     """
 
@@ -2536,7 +2536,7 @@ class TestSnapshotCompression:
         assert self._names(snaps) == ["2026-08-07.db"]
 
     def test_stale_tmp_files_are_swept_and_the_live_one_is_not(self, snaps):
-        """2.1 GB of these sat on one machine, under a name nothing globs for."""
+        """2.1 GB of these were on one machine, under a name nothing globs for."""
         stale = snaps / "2026-04-11.db.54321.tmp"
         stale.write_bytes(b"partial")
         old = time.time() - cache_db._SNAPSHOT_TMP_STALE_S - 60
@@ -2952,7 +2952,7 @@ class TestBackfilledAccounts:
 
 
 class TestAccountSourceMigration:
-    """A log written before the column holds captures, and one claim."""
+    """A log written before the column has captures, and one claim."""
 
     def _migrated(self, tmp_path, monkeypatch, rows_sql):
         path = tmp_path / "old.db"
@@ -3229,7 +3229,7 @@ class TestRecordsForPaths:
         assert cache_db.load_ccreport_records_for_paths([]) == {}
 
     def test_insert_order_survives_the_chunking(self, db, monkeypatch):
-        """Dedup is first-occurrence-wins, so the order is part of the answer.
+        """Dedup keeps the first occurrence, so the order is part of the answer.
 
         Chunked into one path per statement, which is what a real orphan set
         larger than SQLite's parameter limit does — the file written second

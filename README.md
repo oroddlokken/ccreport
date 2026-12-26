@@ -38,7 +38,7 @@ and `0` off. The full list, with defaults, is the module docstring of
 `settings.json` can name `ccreport-statusline` directly, and every segment then
 renders at its module default. `bin/statusline-command_x.sh` reads each toggle
 as `${VAR:-default}` instead, so a wrapper of your own that exports them and
-hands over wins. Keep that wrapper outside the checkout and your settings
+hands over takes precedence. Keep that wrapper outside the checkout and your settings
 survive every `git pull`:
 
 ```bash
@@ -49,7 +49,7 @@ export CLAUDE_STATUSLINE_HOSTNAME=1
 export CLAUDE_STATUSLINE_DOGCAT=1
 export CLAUDE_STATUSLINE_SCOPED_MODE=always
 
-# "$@" carries the arguments Claude Code passes; the JSON arrives on stdin,
+# "$@" is the arguments Claude Code passes; the JSON arrives on stdin,
 # which exec leaves alone.
 exec bash /path/to/ccreport/bin/statusline-command_x.sh "$@"
 ```
@@ -67,12 +67,12 @@ Point Claude Code's `settings.json` at that wrapper:
 
 The status line imports nothing outside the stdlib, so any `python3` runs it;
 it works before `uv sync` has. Quota percentages are refreshed by a detached
-process, so a fresh reading lands on a later render.
+process, so a fresh reading is shown on a later render.
 
 ### The hooks
 
-Two per-session files under `TMPDIR` hold what a render learned, and two hooks
-drop them when what they hold has changed. Both need `jq`:
+Two per-session files under `TMPDIR` store what a render read, and two hooks
+delete them when that data has changed. Both need `jq`:
 
 ```json
 {
@@ -107,7 +107,7 @@ process that launched the session id. `--resume` reuses that id under new argv,
 and `SessionStart` takes no matcher — it fires on startup, resume, clear,
 compact and fork alike, which is every moment that verdict can change.
 
-`clear-statusline-cache.sh` deletes the fetch cache, which holds the `sbx`/`!sbx`
+`clear-statusline-cache.sh` deletes the fetch cache, which contains the `sbx`/`!sbx`
 badge and the segments the `CLAUDE_CODE_STATUSLINE_*` toggles switch on for 15
 seconds. Both are read out of settings files, so `ConfigChange` is what puts an
 edit on the next render rather than 15 seconds later. It leaves the memo in
@@ -175,19 +175,19 @@ nothing. Sonnet and the scoped model limit have no override; the global pair
 covers them. `ccap` in the macsetup checkout wraps this as `-s` and `-w`, each
 taking the stop percentage and deriving its warn ten points below.
 
-Over the warn line, one `systemMessage` lands per window instance rather than
+Over the warn line, the hook returns one `systemMessage` per window instance rather than
 per prompt. Over the stop line the hook answers `continue: false`, which halts
 the turn and leaves the session open for input — `UserPromptSubmit` before the
 prompt reaches the model, `PreToolUse` at the next tool call of a turn already
 running. No hook can exit the CLI, and the reason reaches you rather than
 Claude.
 
-Hook input carries no quota data, so the readings come from what a render
+Hook input contains no quota data, so the readings come from what a render
 stored: the stdin S/W percentages in a per-session `TMPDIR` file, and Sonnet and
 the scoped model limit from the usage row. Each source is trusted for as long as
 its own cadence: 15 minutes for the stdin reading a slow render writes, an hour
 for the API-only quotas, whose fetch the render skips while nothing on the line
-needs them. Where two sources disagree the fuller reading wins.
+needs them. Where two sources disagree the hook uses the fuller reading.
 
 An unknown reading blocks, and the message names `CCQUOTA_STOP` as the way out —
 unset it and relaunch. A quota the API nulls because the plan does not have it
@@ -195,7 +195,7 @@ is a different answer: not applicable, and not watched. A machine with no usage
 row at all reads as unknown and blocks every prompt, so arm the guard on
 machines whose status line is running.
 
-The quota is per account; this stops the sessions on this machine that carry the
+The quota is per account; this stops the sessions on this machine that have the
 variable, and nothing else.
 
 ## ccreport
@@ -254,7 +254,7 @@ ccreport merge --kind cwd_glob '/private/var/folders/*/T/batch-*' company  # eve
 ccreport unmerge company
 ```
 
-Rules apply in the order they were added and the first match wins. A
+Rules apply in the order they were added and the first matching rule is used. A
 `cwd_glob` pattern matches the whole working directory, and its `*` also
 crosses `/`, so it takes the directories it names and everything under them.
 
@@ -320,10 +320,10 @@ sources = ["claude"]            # no Codex, no OpenCode
 ```
 
 A tool left out is not looked for, so its logs are not parsed, and every report
-and push leaves out what the cache already holds for it. Those rows are hidden
+and push leaves out what the cache already has for it. Those rows are hidden
 rather than deleted, so putting the name back brings the history back,
 including sessions whose logs have since rotated away. A file the server
-already holds stays there; set `CCREPORT_SERVER_SOURCES` on the server to leave
+already has stays there; set `CCREPORT_SERVER_SOURCES` on the server to leave
 it out of the merged reports too. If `allow`, `exclude` or the restriction
 changed while a tool was off, run `ccreport server push --full` after putting it
 back: its files missed the re-push that change triggered, and the server keeps
@@ -372,7 +372,7 @@ ccreport server push                        # the status line also pushes on its
 ccreport --server http://host:8787          # the merged reports, in the terminal
 ```
 
-The token and the push policy land in `~/.config/ccreport/push.toml` at mode
+The token and the push policy are written to `~/.config/ccreport/push.toml` at mode
 0600. `--opt-in-repos work,ccreport` restricts that policy to the named
 projects: every other project still sends its counts, but its name, session,
 cwd and repo are stripped before the push and report as one aggregated row per
@@ -447,10 +447,10 @@ A checkout, a `uv tool install` and a bare wheel each update by a route this
 cannot name, so none of them checks at all — a checkout pulls, and the other two
 are reinstalled by whoever put them there.
 
-The line goes quiet the moment you upgrade, rather than waiting for the next
+The line is gone as soon as you upgrade, rather than waiting for the next
 check: the stored tag is tied to the version it was compared against.
 
-## Where the data lives
+## Where the data is stored
 
 | Path | What |
 |---|---|

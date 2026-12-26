@@ -6,7 +6,7 @@ renderers in ccreport.py.
 
 There is deliberately no fallback to the local cache. A merged report and a
 single-machine report differ by exactly the thing being asked for, so a server
-that cannot be reached is an error and not a quieter answer.
+that cannot be reached is an error and not a partial answer.
 """
 
 from __future__ import annotations
@@ -37,7 +37,7 @@ def fetch_health(base: str, token: str) -> dict:
 
     Called by `ccreport server connect` before it writes anything, so a
     mistyped token fails while the person is still looking at it rather than
-    silently at a background push half an hour later.
+    at a background push half an hour later, which prints nothing.
 
     Raises:
         RemoteError: the server refused the token or could not be reached.

@@ -12,14 +12,14 @@
         <input name="networks" autocomplete="off" placeholder="10.0.0.0/8, 192.168.1.0/24"
                value="{{ form.networks if form else '' }}">
       </label>
-      <p class="hint">Pushes only while this machine holds an address inside one of them. Blank pushes from anywhere.</p>
+      <p class="hint">Pushes only while this machine has an address inside one of them. Blank pushes from anywhere.</p>
     </div>
     <div class="dependent">
       <label>Except these projects
         <input name="allow" autocomplete="off" placeholder="ccreport, kantine"
                value="{{ form.allow if form else '' }}">
       </label>
-      <p class="hint">The rest still push their counts, and land in one unnamed row per account with no project, session, cwd or repo. Blank sends no name at all.</p>
+      <p class="hint">The rest still push their counts, and go into one unnamed row per account with no project, session, cwd or repo. Blank sends no name at all.</p>
     </div>
     <div>
       <label>Always redact these
@@ -30,5 +30,5 @@
     </div>
   </div>
 
-  <p class="hint note">This policy lands in that machine's <span class="mono">~/.config/ccreport/push.toml</span> and nowhere on this server. <span class="mono">ccreport server allow</span> and <span class="mono">deny</span> edit the first project list there later, <span class="mono">exclude</span> and <span class="mono">unexclude</span> the second; the networks and this checkbox need connect run again.</p>
+  <p class="hint note">This policy is written to that machine's <span class="mono">~/.config/ccreport/push.toml</span> and is not stored on this server. <span class="mono">ccreport server allow</span> and <span class="mono">deny</span> edit the first project list there later, <span class="mono">exclude</span> and <span class="mono">unexclude</span> the second; the networks and this checkbox need connect run again.</p>
 </fieldset>

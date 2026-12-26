@@ -65,7 +65,7 @@ RATES = {
     "2026-03-14": 10.88, "2026-03-15": 10.91,
 }
 """One rate per Oslo date the corpus touches, each distinct so a record
-converted under the wrong date lands on a visibly wrong number."""
+converted under the wrong date gets a visibly wrong number."""
 
 
 def build_records(module):

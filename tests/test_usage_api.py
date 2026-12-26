@@ -157,7 +157,7 @@ class TestApiQuotaFields:
 
 
 class TestWindowBoundFlags:
-    """--session-reset/--week-reset carry the caller's native stdin window bounds.
+    """--session-reset/--week-reset are the caller's native stdin window bounds.
 
     The rollover case they exist for: a five_hour response without resets_at
     nulls the column, compute_costs then omits session_window_cost rather than
@@ -361,7 +361,7 @@ class TestFetchLockHoldBudget:
         assert sum(sleeps) <= gcu.USAGE_API_RETRIES * gcu.USAGE_API_MAX_RETRY_DELAY
 
     def test_the_lock_ttl_cache_db_enforces_covers_that_budget(self):
-        """cache_db holds its own copy of the number: importing this module from
+        """cache_db has its own copy of the number: importing this module from
         there would invert the layering and cost the render path a pricing
         import. So the two are kept in step here instead — a TTL below the hold
         lets the next spawn call a live fetch abandoned and start a second one

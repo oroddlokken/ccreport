@@ -72,7 +72,7 @@ def connect_command(base_url: str, token: str, *, networks: str = "",
     flag left out here is a machine that pushes every project by name.
 
     `--opt-in-repos` goes last and unquoted when *allow* is empty. It takes an
-    optional value, so a bare one earlier in the line would swallow whatever
+    optional value, so a bare one earlier in the line would take as its value whatever
     followed it. `--exclude-repos` is placed before it for that reason alone,
     and it is emitted whether or not the checkbox is set: redacting a project
     on an otherwise-open server is the case the checkbox does not cover.

@@ -77,7 +77,7 @@ def _make_cwd(out_dir: Path, project: str) -> str:
 
     The .git stub is what keeps the name deterministic: scan._resolve_remote
     shells out to git, which walks up past a plain directory and would answer
-    with the remote of whatever repo out_dir happens to sit inside. A .git
+    with the remote of whatever repo out_dir happens to be inside. A .git
     pointing at nothing makes git refuse instead of ascending.
     """
     cwd = out_dir / "repos" / project
@@ -162,7 +162,7 @@ def _session_records(
     ts = start
     for _ in range(rng.randint(3, 8)):
         ts += timedelta(seconds=rng.randint(20, 900), microseconds=rng.randrange(1_000_000))
-        # Roughly two calls in three carry costUSD, as Claude Code's own logs do;
+        # Roughly two calls in three have costUSD, as Claude Code's own logs do;
         # the rest exercise the branch where the reader has to price from tokens.
         cost = round(rng.uniform(0.002, 0.9), 6) if rng.random() < 0.66 else None
         out.append(Expected(
@@ -214,7 +214,7 @@ def write_corpus(
 ) -> list[Expected]:
     """Write a projects tree under *out_dir* and return its assistant records.
 
-    Sessions are dealt to days round-robin, so every one of *days* carries
+    Sessions are dealt to days round-robin, so every one of *days* has
     records whenever projects * sessions >= days and a report has something to
     group on each of them.
     """
@@ -360,7 +360,7 @@ def main() -> int:
     ap.add_argument("--days", type=int, default=7, help="how many days the records span")
     ap.add_argument("--codex", action="store_true", help="also write a small Codex corpus under codex/")
     ap.add_argument("--end", type=datetime.fromisoformat, default=ANCHOR_END,
-                    help=f"instant the newest record sits before (default {ANCHOR_END.isoformat()})")
+                    help=f"instant the newest record is before (default {ANCHOR_END.isoformat()})")
     args = ap.parse_args()
 
     end = args.end if args.end.tzinfo else args.end.replace(tzinfo=UTC)

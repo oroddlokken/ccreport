@@ -1,6 +1,6 @@
 """The merged reports: what the server aggregates, and what the CLI renders.
 
-The seeded database holds two machines and two accounts, which is the whole
+The seeded database has two machines and two accounts, which is the whole
 point of merging — every assertion here is about a number no single machine
 could have produced on its own.
 """
@@ -93,7 +93,7 @@ class TestLoading:
         assert merged["a2"] == "Laptop"
 
     def test_a_record_with_no_dedup_key_is_kept(self, tmp_path):
-        """The log carried nothing to match it on; dropping it loses a real call."""
+        """The log had nothing to match it on; dropping it loses a real call."""
         app = create_app(sf.config(tmp_path))
         client = TestClient(app)
         token = sf.mint_for(app)
@@ -167,7 +167,7 @@ class TestDedupClause:
         """).fetchall()
 
     def test_a_machine_page_still_sees_its_own_copy_of_a_shared_call(self, app):
-        """Ask for the desk alone and the desk's copy wins, where over both
+        """Ask for the desk alone and the desk's copy is kept, where over both
         machines the laptop's did. No stored flag can answer that."""
         merged = reports.load(app.state.db.connect(), reports.Filters(machine="desk-1"))
         assert {m.record.message_id: m.machine for m in merged} == {"b1": "Desk", "a2": "Desk"}
@@ -222,7 +222,7 @@ class TestBucketedLoading:
         assert sum(m.record.count for m in self._bucketed(app, 3600.0)) == len(reports.load(conn))
 
     def test_two_calls_in_one_bucket_become_one_row(self, tmp_path):
-        """The fold itself: same identity, same bucket, one row carrying both."""
+        """The fold itself: same identity, same bucket, one row for both."""
         app = create_app(sf.config(tmp_path))
         token = sf.mint_for(app)
         TestClient(app).post("/v1/ingest", headers=sf.auth(token), json=sf.batch([
@@ -318,7 +318,7 @@ class TestGroupedLoading:
     def test_each_filter_narrows_to_what_it_names(self, app, field, value, calls):
         """machine=desk-1 keeps its own copy of the synced call: the dedup
         subquery repeats the filter, so the laptop's copy is not in the set
-        whose lowest id wins."""
+        whose lowest id is kept."""
         merged = reports.load_grouped(app.state.db.connect(), reports.Filters(**{field: value}))
         assert sum(m.record.count for m in merged) == calls
 
@@ -424,7 +424,7 @@ class TestCurrency:
         store.commit()
 
     def test_each_record_converts_at_its_own_oslo_date(self, app, client):
-        """A rate per date, so a record on the wrong one lands visibly wrong."""
+        """A rate per date, so a record on the wrong one is visibly wrong."""
         self._with_rates(app, {"2026-03-02": 10.0, "2026-03-03": 20.0})
         rows = {row["key"]: row for row in _report(client, "day")["rows"]}
         for key, rate in (("2026-03-02", 10.0), ("2026-03-03", 20.0)):
@@ -520,7 +520,7 @@ class TestClientRendering:
     def test_an_unreachable_server_exits_non_zero_and_says_what_it_tried(
         self, monkeypatch, capsys,
     ):
-        """Never a quiet fall back to the local cache: that is the other report."""
+        """Never a fall back without a message to the local cache: that is the other report."""
         from ccreport.remote import RemoteError
 
         def boom(base, kind, **params):
@@ -648,7 +648,7 @@ class TestAccountOverview:
     """The /settings/accounts rows. Deduped, because the dashboard beside them is."""
 
     def test_a_synced_call_stored_twice_is_one_record(self, app):
-        """a2 sits under both machines; the page said 3 where every report says 2."""
+        """a2 is under both machines; the page said 3 where every report says 2."""
         rows = {r["account_uuid"]: r for r in reports.account_overview(app.state.db.connect())}
         assert rows["u-work"]["records"] == 2
 

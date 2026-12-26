@@ -1,4 +1,4 @@
-/* Dark by default and only dark: the dashboard this shell will hold is read
+/* Dark by default and only dark: the dashboard inside this shell is read
    beside a terminal, and a light flash between the two is the one thing a
    theme toggle here would buy. */
 
@@ -11,7 +11,7 @@
   --accent: #7aa2f7;
   --ok: #7bd88f;
   --off: #f7768e;
-  --off-line: #4a2b33;   /* --off dimmed to --line's weight, for a border that carries it */
+  --off-line: #4a2b33;   /* --off dimmed to --line's weight, for a border in that color */
   --mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, monospace;
   /* One radius for every box on the page, so no corner disagrees with another. */
   --radius: 2px;
@@ -184,7 +184,7 @@ td.actions form { margin: 0; }
 form.rename { margin: 0; gap: .4rem; align-items: center; flex-wrap: nowrap; }
 /* Sized to a name rather than to the input's default 20 characters: the column
    is last and takes the table's slack, and a field that grew with it read as
-   the row's main event next to the counts it sits beside. */
+   the row's main event next to the counts beside it. */
 form.rename input { width: 11rem; min-width: 0; padding: .3rem .5rem; }
 /* On a phone a settings table is what names the row and the field for its name,
    so that Save is on the screen. The other columns are on a wider one. */
@@ -231,7 +231,7 @@ fieldset.policy {
 }
 fieldset.policy legend { padding: 0 .4rem; font-size: .75rem; text-transform: uppercase; letter-spacing: .04em; color: var(--dim); }
 /* Two columns where the window has room for them, one where it does not. Both
-   are label, input, hint in that order, so the two inputs sit on one line. */
+   are label, input, hint in that order, so the two inputs are on one line. */
 .policy-cols { display: flex; gap: 1.75rem; flex-wrap: wrap; margin-top: .8rem; }
 .policy-cols > div { flex: 1 1 20rem; min-width: 0; }
 
@@ -244,7 +244,7 @@ label.check input { accent-color: var(--accent); margin: 0; }
 label.check:not(:has(:checked)) + .policy-cols .dependent { opacity: .75; }
 
 /* The one action on this server that no reflog undoes, so it gets a border of
-   its own rather than the weight of the mint form it sits under. */
+   its own rather than the weight of the mint form above it. */
 .danger-zone {
   margin-top: 2rem;
   padding: 0 1.1rem 1.1rem;
@@ -258,7 +258,7 @@ form.confirm label { flex-direction: row; align-items: center; gap: .3rem; }
 form.confirm input { flex: 1 1 12rem; }
 
 /* A preference stacks: its box, then the hint under the box it explains, then
-   the button under both. The flex row every other form takes would sit all
+   the button under both. The flex row every other form takes would put all
    three side by side and centre the checkbox against a paragraph. */
 form.prefs { display: block; max-width: 64ch; margin-top: 1.4rem; }
 form.prefs .pref { margin: 0 0 1.2rem; }
@@ -401,7 +401,7 @@ form.days { display: inline-flex; flex-wrap: wrap; align-items: center; gap: .4r
 @media (min-width: 60rem) { .range .toggles { margin-left: auto; } }
 form.days input { width: auto; padding: .1rem .4rem; font-size: .8rem; color-scheme: dark; }
 /* Reserved before uPlot mounts: 300px canvas plus a two-row legend, so the
-   tiles and breakdown do not jump when the script lands. */
+   tiles and breakdown do not jump when the script loads. */
 #chart { margin-top: .5rem; min-height: 364px; }
 
 /* A window's peak: the number, then how much of the quota that is. The bar has one

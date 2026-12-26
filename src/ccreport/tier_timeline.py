@@ -70,7 +70,7 @@ def _as_epoch(value: object, where: str) -> float:
     """A TOML `at` value as an epoch, or a ValueError naming what was wrong.
 
     A bare date is midnight UTC, which is what a PDF invoice can honestly say:
-    it carries the day the plan changed and no clock time. A naive datetime is
+    it has the day the plan changed and no clock time. A naive datetime is
     read as UTC too, so a file that omits the offset means one thing rather
     than following the zone of whichever machine applies it.
     """
@@ -94,12 +94,12 @@ def parse(text: str) -> list[Entry]:
     """The entries *text* declares, oldest first.
 
     Raises ValueError on anything it cannot read. A person typed this file to
-    correct their own history, so a silently dropped line would leave a gap
+    correct their own history, so a line dropped with no error would leave a gap
     that looks exactly like a plan they never had — the opposite of what they
     sat down to fix.
 
     Two entries at the same instant for the same account is an error rather
-    than a last-one-wins: they contradict each other, and picking one would be
+    than the last one being used: they contradict each other, and picking one would be
     a guess about which receipt was misread.
     """
     try:
@@ -211,17 +211,17 @@ class TierTimeline:
         What a caller needs to price a month the way it was billed: a plan
         changed mid-cycle bills prorated, so the answer is not one tier but how
         long each was in force. Contiguous and gapless, so the lengths sum to
-        the span — a stretch before the first declared entry carries None
+        the span — a stretch before the first declared entry has None
         rather than being dropped, which is what keeps an unpriced opening
-        visible instead of quietly shortening the month.
+        visible instead of shortening the month.
 
-        All three tier fields travel, not the resolved one: a team seat and a
-        personal plan can land on the same rate-limit bucket and cost different
+        All three tier fields are returned, not the resolved one: a team seat and a
+        personal plan can have the same rate-limit bucket and cost different
         money, so the field that prices a stretch is not the field that groups
         it.
 
         Pricing is not done here: this module stays free of every import but
-        the stdlib, and the prices are `pricing.py`'s to hold.
+        the stdlib, and the prices are in `pricing.py`.
         """
         if end <= start:
             return []
@@ -230,7 +230,7 @@ class TierTimeline:
             return [(start, end, None)]
         tiers = self._sets[account]
         # Every boundary inside the span, plus the span's own ends. bisect_left
-        # so an entry landing exactly on `start` opens the first stretch rather
+        # so an entry exactly at `start` opens the first stretch rather
         # than adding a zero-length one before it.
         cuts = [start, *(t for t in stamps if start < t < end), end]
         out = []

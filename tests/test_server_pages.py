@@ -178,7 +178,7 @@ class TestMinting:
 
 
 class TestMintedPolicy:
-    """The push policy is typed here and lands in the command, not in the database."""
+    """The push policy is typed here and goes into the command, not into the database."""
 
     def _mint(self, client, **fields):
         data = {"machine_id": "laptop-1", "label": "Laptop"}
@@ -370,7 +370,7 @@ class TestAccessControl:
         assert TestClient(gated).post("/tokens/abc/revoke").status_code == 403
 
     def test_it_cannot_read_the_assets_either(self, gated):
-        """A mount takes no dependencies, so the files carry the check themselves."""
+        """A mount takes no dependencies, so the files have the check themselves."""
         assert TestClient(gated).get("/static/app.css").status_code == 403
 
     def test_an_allowed_address_still_gets_the_asset(self, client):
@@ -575,7 +575,7 @@ class TestTiersPage:
         assert len(self._stored(client)) == 1
 
     def test_a_refused_document_comes_back_as_it_was_typed(self, client):
-        """Re-reading the stored rows would hand back the text being replaced."""
+        """Re-reading the stored rows would return the text being replaced."""
         self._push(client)
         resp = client.post("/settings/accounts/acct-1/tiers", data={"timeline": (
             '[[tier]]\naccount = "typed-by-hand"\n'

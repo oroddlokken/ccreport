@@ -47,7 +47,7 @@ jobs:
         run: uv python install 3.13
 
       # --frozen, as the Dockerfile builds: a uv.lock that drifted from
-      # pyproject.toml would otherwise resolve silently to a set nobody ran.
+      # pyproject.toml would otherwise resolve to a set nobody ran, with no error.
       - name: Install dependencies
         run: uv sync --group dev --frozen
 
@@ -60,7 +60,7 @@ jobs:
         run: uv run pytest --timeout 30 -n 8 tests
 
       # Catches a loosened sdist include-list on the pull request that causes
-      # it. publish.yml runs the same check, but only once the merge has landed.
+      # it. publish.yml runs the same check, but only after the merge.
       - name: Check sdist
         run: uvx --from rust-just just check-sdist
 

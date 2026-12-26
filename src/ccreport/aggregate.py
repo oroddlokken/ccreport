@@ -91,21 +91,21 @@ class UsageRecord:
     """The FX date to convert this record's cost under, when it cannot be
     derived from `timestamp`. A rollup record's timestamp is the newest in its
     group, and a local day can straddle two Oslo dates, so the date the group
-    was actually rolled up under travels with it. None everywhere else, where
+    was actually rolled up under is stored with it. None everywhere else, where
     to_oslo_date(timestamp) is the answer by construction."""
     req_start: float | None = None
     """Epoch of the user line this reply answered, per speed.RequestClock.
-    Every line of one reply carries the same pair, so whichever survives the
-    dedup carries the request's span. None where the log could not say."""
+    Every line of one reply has the same pair, so whichever survives the
+    dedup has the request's span. None where the log could not say."""
     req_end: float | None = None
     """Epoch of the reply's last content block."""
     speed: SpeedSums | None = None
     """An archive record's folded timing, standing in for the span a single
-    call would carry. None everywhere else."""
+    call would have. None everywhere else."""
     _cost: float | None = field(default=None, repr=False, compare=False)
     """Memo for cost(). Deliberately not cost_usd: that field means 'the log gave
     us this' and is what _serialize_records writes to the SQLite cache, so a
-    computed value landing there would persist as if it had been logged."""
+    computed value stored there would persist as if it had been logged."""
     _local: datetime | None = field(default=None, repr=False, compare=False)
     _day: str | None = field(default=None, repr=False, compare=False)
     _fx_date: date | None = field(default=None, repr=False, compare=False)
@@ -163,7 +163,7 @@ class UsageRecord:
     def fx_date(self) -> date:
         """The FX date this converts under: its own, else its timestamp's.
 
-        A rollup record carries the date it was aggregated under, which is the
+        A rollup record has the date it was aggregated under, which is the
         only correct answer for it — re-deriving from its timestamp would move
         the whole group onto whichever Oslo date the newest call in it fell on.
         """
@@ -242,10 +242,10 @@ class NokCtx:
 _REMOTE_RATES = MappingProxyType({"converted-by-the-server": 1.0})
 """A stand-in that makes NokCtx.enabled true without naming a rate.
 
-Rows fetched from a server carry cost_nok already, converted there at each
+Rows fetched from a server have cost_nok already, converted there at each
 record's own Oslo date. The renderers ask a NokCtx only whether the column
 exists and what to head it — never for a rate — so the context a remote render
-needs has no rates to hold, and a real-looking one here would be a rate nothing
+needs needs no rates, and a real-looking one here would be a rate nothing
 converted anything at.
 """
 
@@ -339,7 +339,7 @@ class Row:
     """One line of a report, before anything decides how it looks.
 
     *key* is the bucket: a day, a month, a project name, an account label, a
-    session id. The optional fields carry what one report needs and the others
+    session id. The optional fields have what one report needs and the others
     have no use for, rather than a dict of extras nothing can type-check.
     """
 
@@ -618,7 +618,7 @@ def month_projection(
         nok_estimated=latest.agg.nok_estimated if nok.enabled else False,
     )
 
-    # The window sits entirely on the live-record side of the rollup cutoff,
+    # The window is entirely on the live-record side of the rollup cutoff,
     # computed the same way: a rollup record stands for a whole day, so it is
     # never in `recent` and never has to be split across the boundary.
     # Widening the window past the rollup window would break that.

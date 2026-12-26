@@ -377,7 +377,7 @@ class TestFetchDcat:
 
 
 class TestScopedCountdown:
-    """The scoped quota resets with the weekly one, so only W carries the clock.
+    """The scoped quota resets with the weekly one, so only W has the clock.
 
     Both segments run the same pace helper, so a shared reset used to print the
     countdown twice on one line.
@@ -430,7 +430,7 @@ class TestScopedCountdown:
 class TestPaceWindowLabel:
     """The elapsed half counts the seven days the window runs, the delta paces
     against CLAUDE_CODE_PACE_DAYS. Once they differ the label has to say so, or
-    the two halves of one segment describe different windows silently.
+    the two halves of one segment describe different windows without saying so.
     """
 
     # Whole seconds: _parse_iso_epoch truncates, and a fractional now would put
@@ -592,7 +592,7 @@ class TestPaceAcrossAPlanChange:
 
 
 class TestScopedWeekCost:
-    """The scoped quota spends the week window, so it carries a week cost too.
+    """The scoped quota spends the week window, so it has a week cost too.
 
     It is week_cost narrowed to the family the quota caps, keyed by the same
     helper the accumulation uses so a display name and a model ID agree.
@@ -752,7 +752,7 @@ class TestTheProjectSplitComesFromStorage:
 
     No render pays for that walk: a summary too old for the merge above still
     supplies the split, and the detached --costs-only refresh writes the next
-    one. _merge_cost_data carries the figures.
+    one. _merge_cost_data copies the figures.
     """
 
     PROJ_KEY = "twenty_four_hour_project_cost"
@@ -860,7 +860,7 @@ class TestRenderGitIndicators:
     @pytest.mark.parametrize(
         ("line", "expected"),
         [
-            # A conflict code is a staged code too, so "=" rarely travels alone.
+            # A conflict code is a staged code too, so "=" is rarely alone.
             ("UU a.py", "="),
             ("AA a.py", "=+"),
             ("DD a.py", "=+✘!"),
@@ -897,7 +897,7 @@ class TestRenderGitIndicators:
         assert sl._render_git("## main", "", "main", 0, 0).endswith("main\x1b[0m")
 
     def test_a_blank_line_is_not_a_status(self):
-        """The porcelain output ends with a newline, so files carries an empty
+        """The porcelain output ends with a newline, so files has an empty
         entry; "" is a substring of every alphabet these flags test against.
         """
         assert self._ind("") == ""
@@ -987,7 +987,7 @@ class TestDspVerdictIsMemoized:
     )
     def test_the_session_start_hook_deletes_the_file_this_module_writes(self, sid):
         """The hook rebuilds the memo path in bash rather than importing it.
-        Drift deletes a name nobody wrote, silently, and the resumed session
+        Drift deletes a name nobody wrote, with no error, and the resumed session
         keeps its stale verdict.
         """
         if not shutil.which("jq"):
@@ -1061,7 +1061,7 @@ class TestSpawnUsageRefreshWindowBounds:
     def spawned(self, monkeypatch):
         seen: list[list[str]] = []
         # The render imports subprocess inside the function, so there is no
-        # sl.subprocess to patch — the module object itself is the seam.
+        # sl.subprocess to patch — the module object itself is patched.
         monkeypatch.setattr(subprocess, "Popen", lambda cmd, **kw: seen.append(cmd))
         return seen
 
@@ -1083,7 +1083,7 @@ class TestSpawnUsageRefreshWindowBounds:
 
     @pytest.mark.parametrize("native", [None, {}, {"session_percent": 7}])
     def test_the_cached_row_is_the_fallback(self, spawned, native):
-        """Including a native reading that carries a percent but no resets_at."""
+        """Including a native reading that has a percent but no resets_at."""
         sl._spawn_usage_refresh(
             "sid",
             "/tmp/proj",
@@ -1111,7 +1111,7 @@ class TestSpawnUsageRefreshWindowBounds:
         assert "--week-reset" not in spawned[0]
 
     def test_fetch_usage_threads_the_native_limits_down(self, monkeypatch):
-        """_spawn_usage_refresh only sees native_rl if its caller passes it."""
+        """_spawn_usage_refresh only gets native_rl if its caller passes it."""
         from ccreport import cache_db
 
         seen: list[dict] = []
@@ -1165,7 +1165,7 @@ class TestRefreshEnv:
 
 
 class TestRenderDefersTheDailySnapshot:
-    """The deferral is only worth anything if it beats the first DB touch.
+    """The deferral is only worth anything if it is set before the first DB touch.
 
     get_connection reads it once, when it opens the singleton connection, so
     setting it later in the render would be setting it after the copy.
@@ -1250,7 +1250,7 @@ class TestFetchUsageReadsTheRowOnce:
 
 
 class TestAFreshRowStillRefreshesAnExpiredSummary:
-    """The usage row is global; the cost summary it feeds is per project.
+    """The usage row is global; the cost summary merged into it is per project.
 
     A session in one project keeping the row fresh used to stop every other
     project's summary from ever being rewritten, and week_model_costs has no
@@ -1331,7 +1331,7 @@ class TestARenderServesTheStoredProjectSplit:
 
         def fake_fetch_usage(session_id, cwd, native_rl, cost_summary):
             gated.append(cost_summary)
-            # 42.0 is another project's: the singleton row carries whatever the
+            # 42.0 is another project's: the singleton row has whatever the
             # last refresh scoped it to, which _fetch_all strips.
             return {"session_percent": 5, "week_cost": 1.0, self.PROJ_KEY: 42.0}
 
@@ -1480,7 +1480,7 @@ class TestCaptureAccount:
 
     def test_the_memo_stamp_carries_the_path(self, tmp_path, config):
         """A file appearing in a config directory is a different file, not a
-        rewrite of the one the stamp was taken from, so the skip cannot hold.
+        rewrite of the one the stamp was taken from, so the parse cannot be skipped.
         """
         import json
         import os
@@ -1511,7 +1511,7 @@ class TestCaptureAccount:
         assert event["account_uuid"] == "uuid-work"
         assert event["email"] == "me@work.example"
         assert event["organization_name"] == "Work AS"
-        # The whole blob is handed over, so the tiers ride along with it.
+        # The whole blob is passed on, so the tiers are in it.
         assert event["seat_tier"] == "team_tier_1"
         assert event["user_rate_limit_tier"] == "default_claude_max_5x"
         assert event["organization_rate_limit_tier"] == "default_raven"
@@ -1534,7 +1534,7 @@ class TestCaptureAccount:
         assert event["ts"] == 1788455323.710701
 
     def test_a_window_opened_by_a_plan_change_names_the_new_tier(self, config):
-        """The capture used to land milliseconds after the snapshot it shares a
+        """The capture used to be dated milliseconds after the snapshot it shares a
         render with, so `ccreport limits` read the rebased stretch's first
         sample against the event before the change and named the plan it left.
         """
@@ -1794,7 +1794,7 @@ class TestAccountLandsOnTheLastLine:
 
 
 class TestUpdateSegment:
-    """What has to hold before the brew upgrade line goes on screen."""
+    """What has to be true before the brew upgrade line goes on screen."""
 
     NOW = 1_000_000.0
     HERE = "0.1.1"
@@ -1842,7 +1842,7 @@ class TestUpdateSegment:
         assert sl._render_update(self.NOW) == ""
 
     def test_an_unanswered_check_shows_nothing(self, brew, spawns):
-        """A 404 or a rate limit stores no tag; silence beats a guess."""
+        """A 404 or a rate limit stores no tag; showing nothing is better than a guess."""
         self._store(None)
         assert sl._render_update(self.NOW) == ""
 
@@ -1894,7 +1894,7 @@ class TestUpdateSegment:
         assert len(spawns) == 1
 
     def test_the_toggle_is_read_before_the_database(self, brew, spawns, monkeypatch):
-        """Off means off: no read, and no check spawned to feed a line nobody sees."""
+        """Off means off: no read, and no check spawned for a line nobody sees."""
         from ccreport import cache_db
 
         def boom():
@@ -2288,7 +2288,7 @@ class TestFastCache:
     )
     def test_the_config_change_hook_deletes_the_file_this_module_writes(self, sid):
         """The hook rebuilds the fetch-cache path in bash rather than importing it.
-        Drift deletes a name nobody wrote, silently, and the edited setting stays
+        Drift deletes a name nobody wrote, with no error, and the edited setting stays
         off the line until the TTL runs out.
         """
         if not shutil.which("jq"):
@@ -2403,7 +2403,7 @@ class TestCatchUpCacheStats:
         assert got.cums == (11, 22, 33)
         assert got.total_in == 43_000
         # The rewrite must not extend the TTL: stale git data would otherwise
-        # ride along for as long as the turn keeps producing API responses.
+        # stay on for as long as the turn keeps producing API responses.
         reloaded = sl._load_fetched(self.SID, self.CWD, self.NOW + 1)
         assert reloaded is not None
         assert reloaded[0].cums == (11, 22, 33)
@@ -2571,7 +2571,7 @@ class TestQuotaGuardSegment:
 
     def test_a_window_capped_at_the_global_numbers_still_tags(self, monkeypatch):
         """ccap derives a warn ten under the stop, which is the default gap, so
-        `-s 90` lands on the global pair and would otherwise vanish."""
+        `-s 90` gives the global pair and would otherwise not be shown."""
         monkeypatch.setenv("CCQUOTA_STOP_WEEK", "95")
         monkeypatch.setenv("CCQUOTA_WARN_WEEK", "85")
         segment = self._segment(monkeypatch, warn="85", sonnet_percent="30")

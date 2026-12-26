@@ -51,7 +51,7 @@ def fake_api(monkeypatch):
 
     def install(rates: dict[str, float]) -> None:
         # BytesIO is already the context manager urlopen's caller expects:
-        # __enter__ hands back the stream, __exit__ closes it and swallows
+        # __enter__ returns the stream, __exit__ closes it and swallows
         # nothing. What it lacks is a way to be constructed from the body.
         def _urlopen(req, timeout=None):
             return io.BytesIO(json.dumps(_sdmx(rates)).encode())
@@ -264,7 +264,7 @@ def test_a_recent_business_day_is_not_negative_cached(spy_api):
 
 
 def test_an_unreachable_api_records_no_gaps(no_api):
-    """An empty reply and a dead network are indistinguishable, so neither teaches."""
+    """An empty reply and no network are indistinguishable, so neither records a gap."""
     save_exchange_rates({"2026-01-02": 10.0})
     load_rates({date(2026, 1, 5)})
     assert get_exchange_rates("2000-01-01") == {"2026-01-02": 10.0}

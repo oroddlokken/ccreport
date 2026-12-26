@@ -67,10 +67,10 @@ serve:
 compare FOLDER *ARGS:
     uv run python scripts/compare_pages.py --upstream http://127.0.0.1:8787 --read-only "$@"
 
-# Rebuilds first: the image carries the venv, and a uv.lock change is invisible
+# Rebuilds first: the image contains the venv, and a uv.lock change is invisible
 # to `up` on its own. The source is bind-mounted, so an edit needs no rebuild.
 #
-# The database lives in ./data, bind-mounted at /data. It used to live in the
+# The database is stored in ./data, bind-mounted at /data. It used to be in the
 # named volume ccreport_ccreport-data. A machine that still has that volume and
 # an empty ./data would start on an empty database, so the recipe refuses and
 # says how to copy the old data across first.
@@ -79,7 +79,7 @@ docker-up:
     #!/usr/bin/env bash
     set -euo pipefail
     if docker volume inspect ccreport_ccreport-data >/dev/null 2>&1 && [[ -z "$(ls -A data 2>/dev/null)" ]]; then
-        echo "The old named volume ccreport_ccreport-data still holds this stack's data, and ./data is empty." >&2
+        echo "The old named volume ccreport_ccreport-data still contains this stack's data, and ./data is empty." >&2
         echo "Copy it across with the stack stopped, check ./data, then remove the volume:" >&2
         echo '  mkdir -p data && docker run --rm -v ccreport_ccreport-data:/from -v "$PWD/data":/to alpine cp -a /from/. /to/' >&2
         echo '  docker volume rm ccreport_ccreport-data' >&2
@@ -117,11 +117,11 @@ test-changed:
 test-all:
     uv run pytest --timeout 60 -n {{TEST_WORKERS}} tests --cov-report=html --cov=src/ccreport
 
-# build an sdist and check what it carries
+# build an sdist and check what it contains
 check-sdist:
     #!/usr/bin/env bash
     set -euo pipefail
-    # Built into a temp dir rather than dist/, which holds artifacts from
+    # Built into a temp dir rather than dist/, which contains artifacts from
     # earlier builds that would make the tarball ambiguous.
     out=$(mktemp -d)
     trap 'rm -rf "$out"' EXIT

@@ -99,7 +99,7 @@ class TestFindPricing:
         assert (prices["cache_create"], prices["cache_read"]) == (5e-06, 0.2e-06)
 
     def test_opus_5_keeps_its_price_after_opus_5_5_ships(self):
-        """claude-opus-5 is a substring of claude-opus-5-5; the exact key must win."""
+        """claude-opus-5 is a substring of claude-opus-5-5; the exact key must be used."""
         prices = present(find_pricing("claude-opus-5", datetime(2026, 9, 23, tzinfo=UTC)))
         assert (prices["input"], prices["output"]) == (5e-06, 25e-06)
         assert (prices["cache_create"], prices["cache_read"]) == (6.25e-06, 0.5e-06)
@@ -143,7 +143,7 @@ class TestFindPricing:
 
     @pytest.mark.parametrize("model", ["claude-fable-5", "claude-mythos-5"])
     def test_5_keeps_its_price_after_5_2_ships(self, model):
-        """claude-fable-5 is a substring of claude-fable-5-2; the exact key must win."""
+        """claude-fable-5 is a substring of claude-fable-5-2; the exact key must be used."""
         prices = present(find_pricing(model, datetime(2026, 11, 10, tzinfo=UTC)))
         assert (prices["input"], prices["output"]) == (10e-06, 50e-06)
         assert prices["cache_read"] == 1e-06
@@ -1092,7 +1092,7 @@ class TestProjectScoping:
         assert totals["twenty_four_hour_project_cost"] == 3.0
 
     def test_a_sibling_project_sharing_the_prefix_is_not_counted(self, projects_dir):
-        """Each record carries its own project, so the directory is what could
+        """Each record has its own project, so the directory is what could
         confuse the two: `-tmp-proj` is a bare string prefix of `-tmp-proj-other`.
         """
         from ccreport.pricing import compute_costs
@@ -1145,7 +1145,7 @@ class TestProjectScoping:
         from ccreport.pricing import compute_session_cost
 
         # Same session id, other project's directory: the loader is not scoped
-        # by path, so compute_session_cost's own prefix filter has to hold.
+        # by path, so compute_session_cost's own prefix filter has to exclude it.
         self._orphan(str(projects_dir / "-tmp-proj" / "a.jsonl"), sid="s1", cost=3.0)
         self._orphan(
             str(projects_dir / "-tmp-proj-other" / "a.jsonl"), sid="s1", cost=99.0
@@ -1293,7 +1293,7 @@ class TestMergedProjectsShareTheirCostWindows:
         assert compute_costs(cwd=self.CWD)["all_time_project_cost"] == 102.0
 
     def test_the_merged_side_lands_on_the_target_too(self, projects_dir, monkeypatch):
-        """Standing in the directory that was merged away sees the same total."""
+        """A cwd in the directory that was merged away gets the same total."""
         from ccreport.pricing import compute_costs
 
         self._both_projects(projects_dir)
@@ -1342,7 +1342,7 @@ class TestMergedProjectsShareTheirCostWindows:
         projects_dir,
         monkeypatch,
     ):
-        """Both sides go through the rules, so a merge of the cwd itself holds."""
+        """Both sides go through the rules, so a merge of the cwd itself works."""
         from ccreport.pricing import compute_costs
 
         self._orphan("/gone.jsonl", project="archive", cwd=None, cost=5.0)
@@ -1534,7 +1534,7 @@ class TestTheResolvedScopeIsCachedPerCwd:
 
 
 class TestFallbackDedupIdentity:
-    """dk is NULL when the source log carried no message id or requestId.
+    """dk is NULL when the source log had no message id or requestId.
 
     Read-time dedup used to skip those records entirely, so a duplicate row
     among them counted twice into every cost total it reached.
@@ -1650,7 +1650,7 @@ class TestFallbackDedupIdentity:
 
 class TestLiveFilesPricedFromTheCcreportCache:
     """A file whose (mtime_ns, size) still matches is summed from its cached
-    records instead of re-read, which only holds while both paths total the
+    records instead of re-read, which is only correct while both paths total the
     same. `TestTryCachedFile` covers the branches; these run the whole
     computation twice over one corpus.
     """
@@ -1877,8 +1877,8 @@ class TestWeekCostByModel:
     """week_cost split by model family, for the per-model weekly quota.
 
     Every path that can produce a file's week_cost owes the split too: a file
-    served from the cost cache contributes a total the scan never sees, and a
-    record whose JSONL is gone contributes one no file carries at all.
+    served from the cost cache contributes a total the scan never reads, and a
+    record whose JSONL is gone contributes one that is in no file at all.
     """
 
     CWD = "/tmp/proj"
@@ -1895,7 +1895,7 @@ class TestWeekCostByModel:
         return d
 
     NOW = datetime.now(tz=UTC)
-    # Window start lands 4 days back, so "now" is inside it and 30 days is not.
+    # Window start is 4 days back, so "now" is inside it and 30 days is not.
     WEEK_RESET = (NOW + timedelta(days=3)).isoformat()
     TOKENS = (1000, 1000, 0, 0)
 
@@ -2041,7 +2041,7 @@ class TestPricingPeriodIndex:
 
     @staticmethod
     def _walk(model, ts):
-        """find_pricing without the index: newest exact key wins, then newest substring."""
+        """find_pricing without the index: newest exact key, then newest substring."""
         from ccreport.pricing import _FREE_PRICING
 
         resolved = str(MODEL_ALIASES.get(model, model))
@@ -2319,7 +2319,7 @@ class TestIncrementalSessionCost:
         return compute_session_usage(sid, self.CWD).families
 
     def test_every_model_the_session_logged_lands_in_the_family_set(self, proj):
-        """A subagent's model is in the session's own log, so the scan sees it."""
+        """A subagent's model is in the session's own log, so the scan reads it."""
         (proj / "s1.jsonl").write_text(
             self._line("m1", "r1") + self._line("m2", "r2", model="claude-fable-5")
         )
@@ -2392,7 +2392,7 @@ class TestDeferredImports:
         subprocess.run([sys.executable, "-c", probe], cwd=src_dir, check=True)
 
     def test_the_local_zone_still_follows_the_tz_env_var(self, monkeypatch):
-        """Ccreport's rollup fingerprint holds the zone; caching must not freeze it."""
+        """Ccreport's rollup fingerprint includes the zone; caching must not freeze it."""
         from ccreport.pricing import _local_tz
 
         monkeypatch.setenv("TZ", "Pacific/Kiritimati")
@@ -2780,7 +2780,7 @@ class TestPlanPrice:
         assert pricing.plan_price("p", self._at("2026-06-01")) == 30.0
 
     def test_a_table_left_out_of_order_still_prices_correctly(self, monkeypatch):
-        """Bisecting an unsorted table would pick the wrong period silently."""
+        """Bisecting an unsorted table would pick the wrong period with no error."""
         monkeypatch.setattr(pricing, "PLAN_PRICES", [
             {"effective": "2026-05-01", "plans": {"p": 30.0}},
             {"effective": "2025-01-01", "plans": {"p": 20.0}},
@@ -2797,7 +2797,7 @@ class TestProratedPlanCost:
     def _spans(self, *pairs, opening=None):
         """(days, tier) pairs laid end to end from *opening*, default 1 February.
 
-        The tier is the org pool field, which is where a personal plan's lands.
+        The tier is the org pool field, which is where a personal plan's is stored.
         """
         at = (opening or self.FEB).timestamp()
         out = []
@@ -2874,7 +2874,7 @@ class TestProratedPlanCost:
         assert pricing.prorated_plan_cost(self._spans((28, "default_raven"))) is None
 
     def test_a_team_seat_prices_as_the_seat_not_its_limit_bucket(self):
-        """The seat carries a personal plan's bucket and costs its own money."""
+        """The seat has a personal plan's bucket and costs its own money."""
         assert pricing.prorated_plan_cost(
             self._seat(28, "team_tier_1"),
         ) == pytest.approx(100.0)

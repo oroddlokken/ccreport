@@ -1,4 +1,4 @@
-// One entity's charts. Each spec from the server carries its own axis, its
+// One entity's charts. Each spec from the server has its own axis, its
 // traces and the unit they are in -- four plots rather than one with a toggle,
 // because dollars, tokens and calls do not share a scale.
 
@@ -23,7 +23,7 @@
     return Number.isInteger(value) ? String(value) : value.toFixed(2);
   }
 
-  // Daily points carry no clock; an hourly axis gets date and 24h time in the
+  // Daily points have no clock time; an hourly axis gets date and 24h time in the
   // reader's locale instead of uPlot's "12:00am" default.
   const dayFmt = new Intl.DateTimeFormat(CCREPORT_LOCALE, { dateStyle: "medium" });
   const hourFmt = new Intl.DateTimeFormat(CCREPORT_LOCALE, { dateStyle: "short", timeStyle: "short" });

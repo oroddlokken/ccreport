@@ -281,7 +281,7 @@ def _stats(**changes) -> wrapped.Stats:
     ({"projects": [wrapped.Ranked("a", 7, 0.7)]}, "The Monogamist"),
     ({"projects": [wrapped.Ranked("a", 1, 1.0)], "n_projects": 1}, "The Steady Producer"),
     ({"projects": [wrapped.Ranked("a", 2, 0.2)], "n_projects": 20}, "The Project Hoarder"),
-    # The earlier rule wins where two match.
+    # The earlier rule is used where two match.
     ({"limit": wrapped.LimitHits(4, 8), "hours": {23: 1}}, "The Rate-Limit Regular"),
 ])
 def test_persona(changes, name):

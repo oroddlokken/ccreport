@@ -21,7 +21,7 @@ Four phases:
 Run on an otherwise quiescent machine; the idle baseline is ambient.
 The detached spawns (ccreport.usage_api and ccreport.push here;
 ccreport.update_check joins them only on a Homebrew install, which a checkout
-is not) escape the process tree, so os.wait4 never sees them and phase 1 does
+is not) escape the process tree, so os.wait4 never reports them and phase 1 does
 not count them. Phase 4 counts them by watching the process table instead; it
 runs last so its forced spawns cannot reach phase 2.
 
@@ -175,7 +175,7 @@ def _proc_table() -> dict[int, Proc]:
 
 
 def _describe(pid: int, tag: str = "") -> tuple[str, bool]:
-    """(command line, carries our marker) for one pid, ("", False) once it is gone.
+    """(command line, has our marker) for one pid, ("", False) once it is gone.
 
     One pid per call: ps -p prints nothing at all when any pid in a list has
     already exited, and every pid here is a process that may exit mid-poll.
@@ -197,7 +197,7 @@ def _describe(pid: int, tag: str = "") -> tuple[str, bool]:
 
 
 class _HoldListener:
-    """The push target: accepts, holds the connection PUSH_HOLD_S, closes it.
+    """The push target: accepts, keeps the connection open for PUSH_HOLD_S, closes it.
 
     Not a byte is read or sent, so nothing arrives anywhere; the point is the
     child's lifetime. Against a closed port the push lived 50-70 ms on an idle
@@ -304,8 +304,8 @@ def _discard_bench_home(home: str) -> None:
 def _detached_run(tag: str) -> dict:
     """Watch one cold render and return what it detached.
 
-    The render is started in a session of its own, so its reaped children carry
-    its pid as their pgid and each detached spawn carries its own — that pgid is
+    The render is started in a session of its own, so its reaped children have
+    its pid as their pgid and each detached spawn has its own — that pgid is
     what sorts one group from the other, and it is what a detached child's own
     children inherit. Ownership of a group is settled by having been seen while
     its ppid was still the render, or, past that, by the marker in its
@@ -347,7 +347,7 @@ def _detached_run(tag: str) -> dict:
                 # Named here rather than in the batch below, which runs a ps
                 # per pid after the whole table has been walked: the push is
                 # the shortest-lived of the spawns and was reaching that batch
-                # already dead, landing in the report as "(exited)".
+                # already exited, and was in the report as "(exited)".
                 cmd, _ = _describe(pid, tag)
                 roots[pid] = label_of(cmd)
                 kin[pid] = (pgid, roots[pid])
@@ -378,7 +378,7 @@ def _detached_run(tag: str) -> dict:
                 first, _ = span.get(group, (now, now))
                 span[group] = (first, now)
         # Concurrency, not headcount: what these processes compete for is cores,
-        # and a zombie holds none. The render's own tree is in the figure because
+        # and a zombie uses none. The render's own tree is in the figure because
         # the question is how many of its processes are ever runnable at once.
         live = sum(
             1 for pid, entry in table.items()
@@ -402,7 +402,7 @@ def _detached_run(tag: str) -> dict:
     for pgid, name in roots.items():
         members = [pid for pid in kin if kin[pid][0] == pgid]
         first, last = span.get(pgid, (0.0, 0.0))
-        # Two roots can carry one name — UNNAMED does whenever two spawns both
+        # Two roots can have one name — UNNAMED does whenever two spawns both
         # outran ps — and what the report wants under it is both of them.
         acc = groups.setdefault(name, {"cpu_s": 0.0, "wall_s": 0.0, "procs": 0})
         acc["cpu_s"] += sum(cpu_seen.get(pid, 0.0) for pid in members)
@@ -567,7 +567,7 @@ def main() -> int:
         renders_done = int(load_duration / full["wall_s"])
 
     # After phase 2: this phase resets the gates that make a render spawn, and
-    # the extra interpreters landing in the power window would be charged to
+    # the extra interpreters running in the power window would be charged to
     # the render loop.
     detached = None
     if args.child_runs > 0:

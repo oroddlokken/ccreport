@@ -48,7 +48,7 @@ def _text(value) -> str | None:
 
 
 def _identity(payload: dict) -> dict:
-    """Keep identity fields only: a session_meta also carries the full instructions."""
+    """Keep identity fields only: a session_meta also has the full instructions."""
     git = payload.get("git")
     return {
         "id": _text(payload.get("id")),

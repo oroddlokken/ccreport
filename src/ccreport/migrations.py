@@ -1,13 +1,14 @@
 """Versioned schema migrations for the two SQLite databases in this project.
 
 Both `cache_db.py` and `server/db.py` bootstrap with a CREATE ... IF NOT EXISTS
-script gated on `PRAGMA user_version`. That script reaches an existing database
-with a new table or a new index and nothing else: a column added to a table that
-already exists is skipped by the very IF NOT EXISTS that makes the script safe to
-re-run. cache.db can be rebuilt from the JSONL logs when that goes wrong; the
-server database is the only copy of a machine's records once its logs rotate.
+script that runs only when `PRAGMA user_version` is out of date. That script
+adds a new table or a new index to an existing database and nothing else: a
+column added to a table that already exists is skipped by the very IF NOT EXISTS
+that makes the script safe to re-run. cache.db can be rebuilt from the JSONL
+logs when that goes wrong; the server database is the only copy of a machine's
+records once its logs rotate.
 
-A chain of numbered steps is what carries the rest. Each step is a Python
+A chain of numbered steps is what makes every other change. Each step is a Python
 callable rather than a .sql file because these migrations reason about data —
 `cache_db`'s flat-pricing repair matched model names by substring, which SQL
 cannot express — and because a step shipped inside the package cannot go missing
@@ -39,7 +40,7 @@ from pathlib import Path
 LOCK_SUFFIX = ".migration-lock"
 """Appended to the database path to name the lock file beside it."""
 
-# 0600, like the databases: the lock carries no content, and its mtime is the
+# 0600, like the databases: the lock file has no content, and its mtime is the
 # only trace of when a migration last ran.
 _LOCK_MODE = 0o600
 
@@ -49,7 +50,7 @@ LOCK_TIMEOUT_S = 60.0
 Far longer than these steps take, and short enough that a hung holder reaches
 whoever is watching as a message rather than as a process that never returns.
 `cache_db` passes its own, shorter bound: a status line render that waits here is
-a frame that does not draw, and one stale figure beats a blank line.
+a frame that does not draw, and one stale figure is better than a blank line.
 """
 
 # flock has no timed wait, so the deadline is enforced by polling a non-blocking
@@ -121,7 +122,7 @@ def run(
     """Apply every step above *conn*'s user_version and stamp the head. Returns it.
 
     The caller runs its own CREATE ... IF NOT EXISTS bootstrap first: that is what
-    a database below *baseline* is brought up to, and the chain carries it from
+    a database below *baseline* is brought up to, and the chain migrates it from
     there. A database already at the head returns without opening the lock file,
     which is the path every process takes once one of them has migrated.
 
@@ -173,15 +174,15 @@ def _apply(conn: sqlite3.Connection, step: Step) -> None:
         if step.apply is not None:
             step.apply(conn)
         # OR REPLACE, not a plain INSERT: a database whose stamp was reset by
-        # hand still carries the old row, and failing on its primary key would
+        # hand still has the old row, and failing on its primary key would
         # report a conflict where the real answer is that the step ran again.
         conn.execute(
             "INSERT OR REPLACE INTO schema_migrations (version, name, applied_at, source_sha) "
             "VALUES (?, ?, ?, ?)",
             (step.version, step.name, time.time(), sha),
         )
-        # user_version lives in the database header and is written inside the
-        # transaction, so a crash cannot land between the schema change and the
+        # user_version is stored in the database header and is written inside the
+        # transaction, so a crash cannot come between the schema change and the
         # pointer that says it happened.
         conn.execute(f"PRAGMA user_version = {step.version:d}")
         conn.execute("COMMIT")
@@ -198,9 +199,9 @@ def _verify_applied(conn: sqlite3.Connection, chain: tuple[Step, ...], current: 
 
     A version slot can be rewritten rather than appended to — a step edited in
     place after it shipped, or renumbered in a merge. The stamp has already
-    carried the database past it, so the next run finds nothing to apply and
+    moved the database past it, so the next run finds nothing to apply and
     reports nothing, and whatever that edit adds is missing until a query hits
-    the gap. A database migrated before this table existed holds no rows and is
+    the gap. A database migrated before this table existed has no rows in it and is
     checked against nothing.
     """
     by_version = {step.version: step for step in chain}
@@ -217,7 +218,7 @@ def _verify_applied(conn: sqlite3.Connection, chain: tuple[Step, ...], current: 
         elif recorded is None or source_sha(step.apply) in (None, recorded):
             continue
         else:
-            what = f"{name!r} no longer holds the code that ran here"
+            what = f"{name!r} no longer has the code that ran here"
         msg = (
             f"Migration {version} changed after it was applied: {what}. Whatever that"
             " step does is not in this schema, and starting would step past it."

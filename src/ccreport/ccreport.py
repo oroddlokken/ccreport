@@ -116,7 +116,7 @@ from ccreport.windows import (
     window_types,
 )
 
-# The record model and every report's aggregation live in aggregate.py, which
+# The record model and every report's aggregation are in aggregate.py, which
 # imports no rich, so the server can fold the same records with no terminal to
 # draw on. These two names stay reachable here because that is where the CLI
 # and its tests have always found them.
@@ -157,7 +157,7 @@ def _same_account(a: dict, b: dict) -> bool:
 
     Compared on the stored identity rather than on the rendered description,
     which collapses two uuids that happen to share an address. The identity
-    columns only: a row also carries the tiers that account was on, and a seat
+    columns only: a row also has the tiers that account was on, and a seat
     upgrade does not make it somebody else — a caller asking "is this the same
     account?" would otherwise get "no" from a plan change.
     """
@@ -174,7 +174,7 @@ def load_rates_for_records(
 
     Stayed here when the aggregation moved to aggregate.py: it is how the CLI
     fills a NokCtx from a corpus it has just read off this machine's disk. The
-    server holds the same rates in its own table and builds its NokCtx from
+    server has the same rates in its own table and builds its NokCtx from
     those, so it needs the context type and not this.
 
     *prefetch* is an in-flight request main() started before loading the corpus;
@@ -210,10 +210,10 @@ def _keep(
     """Whether this record belongs in the report.
 
     Three side effects, all deliberate: the override renames *rec*'s project
-    and the timeline stamps its account, both before the matching filter sees
+    and the timeline stamps its account, both before the matching filter reads
     them, and a first-seen dedup key is added to *seen_keys*. Live and
-    purged-file records go through this one copy, so a filter added here cannot
-    silently miss the older half of the corpus.
+    purged-file records go through this one copy, so a filter added here also
+    applies to the older half of the corpus.
 
     The dedup key is pricing.dedup_identity, shared with the cost readers so
     the two cannot drift on which records are the same message.
@@ -289,7 +289,7 @@ def load_all_records(
 
     Uses a SQLite cache keyed by (mtime_ns, size) to avoid re-parsing
     unchanged files.  Deduplication uses a composite key of message_id +
-    request_id (matching ccusage).  First occurrence wins.
+    request_id (matching ccusage).  The first occurrence is kept.
 
     *use_rollups* serves the days older than the cutoff from precomputed
     aggregates instead of their records; see _load_with_rollups. Off by
@@ -316,8 +316,8 @@ def load_all_records(
             records = _load_with_rollups(files, live_paths)
         else:
             records = _load_full(files, live_paths, since, until, project_filter, account_filter)
-    # The cache still holds what a tool switched off in `sources` logged before
-    # it was; the rollups do too, since a rollup row carries its source.
+    # The cache still has what a tool switched off in `sources` logged before
+    # it was; the rollups do too, since a rollup row has its source.
     enabled = sources.enabled_sources()
     return [r for r in records
             if r.source in enabled and (tool_filter is None or r.source == tool_filter)]
@@ -334,7 +334,7 @@ def _load_full(
     refreshed: tuple[dict[str, list[UsageRecord]], set[str]] | None = None,
     accounts: "AccountTimeline | None" = None,
 ) -> list[UsageRecord]:
-    """Every record the cache and the live files hold, filtered and deduped.
+    """Every record in the cache and the live files, filtered and deduped.
 
     *refreshed* is the (fresh, unreadable) pair from a _refresh_changed_files
     the caller already ran. The rollup rebuild path has just statted every
@@ -436,7 +436,7 @@ def _rollup_fingerprint(
 ) -> str:
     """Digest of every input a stored rollup row froze an answer about.
 
-    Any mismatch rebuilds, so a part missing here is silently wrong numbers.
+    Any mismatch rebuilds, so a part missing here gives wrong numbers with no error.
     The account log and the override rules are in it because both re-attribute
     history at read time with no re-parse — the very thing a rollup would
     otherwise hide. The orphan set is in it because a file being purged moves
@@ -533,7 +533,7 @@ def _rollup_records(rows: list[tuple]) -> list[UsageRecord]:
     when the rollup was built, and running them through it again would dedup a
     whole day of a session down to one call.
 
-    Ordered by min_ts rather than by the timestamp they carry, so the session
+    Ordered by min_ts rather than by the timestamp they have, so the session
     report picks the same "first" bucket a full load would. The timestamp is
     the group's newest, which is what the session report shows as "last"; both
     fall on the same local day, since the day is part of the key.
@@ -588,7 +588,7 @@ def _archive_records(
     `ccreport adopt` still reach an archived day.
 
     The account comes from min_ts rather than from the timestamp the record
-    carries, because `ccreport archive` refuses a file whose span holds a change
+    has, because `ccreport archive` refuses a file whose span contains a change
     log event: both ends of a row therefore resolve to the same account, and
     min_ts is the end that decides which side of an adoption the row is on.
     """
@@ -607,7 +607,7 @@ def _archive_records(
             project=project,
             cwd=cwd or None,
             repo=repo or None,
-            # The frozen sum, as a rollup record carries it; see _rollup_records.
+            # The frozen sum, as a rollup record has it; see _rollup_records.
             cost_usd=cost,
             count=n,
             oslo_date=date.fromisoformat(oslo_date),
@@ -634,7 +634,7 @@ def _archived_for_load(filters: dict) -> list[UsageRecord]:
     """The archive, filtered the way *filters* would have filtered its records.
 
     Takes the same bundle _keep does so a filter added to one is a filter the
-    other is handed too; seen_keys is the one key it drops, on purpose.
+    other is passed too; seen_keys is the one key it drops, on purpose.
     """
     return _archive_records(
         load_ccreport_archive(),
@@ -656,9 +656,9 @@ def _load_with_rollups(files: list[Path], live_paths: set[str]) -> list[UsageRec
     cutoff_ts = cutoff.timestamp()
 
     # Before the fingerprint rather than after: the fingerprint is built from
-    # cached file metadata, and an appended or newly discovered file can carry
+    # cached file metadata, and an appended or newly discovered file can contain
     # records older than the cutoff. Catching up first means a change shows up
-    # on the run that saw it, not on the one after.
+    # on the run that found it, not on the one after.
     file_meta = load_ccreport_file_meta()
     with startup.phase("parse_changed_files"):
         refreshed = _refresh_changed_files(files, file_meta)
@@ -680,7 +680,7 @@ def _load_with_rollups(files: list[Path], live_paths: set[str]) -> list[UsageRec
     if read_ccreport_rollup_fingerprint() != fingerprint:
         # Costs this run what the run before it cost — the files are already
         # parsed and saved, so the full load below is a pure cache read, and it
-        # is handed the refresh and the timeline rather than redoing both.
+        # is passed the refresh and the timeline rather than redoing both.
         records = _load_full(
             files, live_paths, None, None, None, None,
             refreshed=refreshed, accounts=AccountTimeline(events),
@@ -693,7 +693,7 @@ def _load_with_rollups(files: list[Path], live_paths: set[str]) -> list[UsageRec
     by_file = load_ccreport_records_since(cutoff_ts)
     recent: list[UsageRecord] = []
     # Live files in the same sorted order as a full load, then the orphans, so
-    # a duplicated message's first occurrence — the copy that wins, with its
+    # a duplicated message's first occurrence — the copy that is kept, with its
     # project — is the same one either way.
     for path in files:
         key = str(path)
@@ -874,7 +874,7 @@ def _print_report(table: Table) -> None:
 
     Rich empties the wrappable Models column before shaving anything else, but it
     takes it all the way to zero and then shaves the numbers regardless, leaving a
-    dead column behind. Removing it first keeps the rest of the table readable.
+    empty column behind. Removing it first keeps the rest of the table readable.
     """
     if table.columns and str(table.columns[-1].header) == "Models":
         fixed = _natural_width(table, table.columns[:-1])
@@ -1409,7 +1409,7 @@ def report_json(
     With *pulled*, even an empty one, every entry has `pulled` and `calls`.
 
     Emitted one record at a time. Collecting the entries into a list and
-    handing that to json.dumps held a 12-key dict per record alongside the
+    passing that to json.dumps held a 12-key dict per record alongside the
     UsageRecord it came from, and then the whole serialized document as a
     single string alongside both — three copies of the whole corpus, on the
     one code path that never gets to use the rollups.
@@ -1476,8 +1476,8 @@ def cmd_server_report(args) -> None:
 
     An unreachable server exits non-zero after printing the URL it tried. It
     deliberately does not fall back: a merged report and a single-machine
-    report differ by exactly the thing being asked for, so the quiet answer
-    would be the wrong one.
+    report differ by exactly the thing being asked for, so falling back with no
+    message would give the wrong one.
     """
     from ccreport.remote import RemoteError, fetch_report
 
@@ -1601,9 +1601,9 @@ def _window_forecast_lines() -> list[str]:
 def _resolved_projects(names: Sequence[str]) -> list[str]:
     """Project names as this machine's merge rules group them.
 
-    An alias in --opt-in-repos has to match the name a record actually carries
-    after `ccreport merge` has had its say, or a project would be opted in
-    under a name no record ever uses and quietly stay redacted.
+    An alias in --opt-in-repos has to match the name a record actually has
+    after the `ccreport merge` rules are applied, or a project would be opted in
+    under a name no record ever uses and stay redacted with no message.
     """
     override = _build_override_fn()
     return sorted({override(None, None, name.strip()) if override else name.strip()
@@ -1611,7 +1611,7 @@ def _resolved_projects(names: Sequence[str]) -> list[str]:
 
 
 def _config_dir_is_shared(path: Path) -> bool:
-    """Whether anyone but the owner can write the directory holding the token."""
+    """Whether anyone but the owner can write the directory containing the token."""
     parent = path.parent
     if not parent.exists():
         return False
@@ -1622,7 +1622,7 @@ def cmd_server_connect(args) -> None:
     """Write this machine's entry for one server, after proving the token works.
 
     The token is checked against /v1/health first, so a mistyped one fails here
-    rather than silently at a background push half an hour later.
+    rather than at a background push half an hour later, which prints nothing.
     """
     from ccreport import push
     from ccreport.remote import RemoteError, fetch_health
@@ -1691,7 +1691,7 @@ def cmd_server_connect(args) -> None:
 def cmd_server_disconnect(args) -> None:
     """Stop pushing to one server, and clear every local row keyed on it.
 
-    The server keeps everything it holds. What goes is this machine's side: the
+    The server keeps everything it has. What is removed is this machine's side: the
     entry in push.toml, the file watermark, the per-server meta keys, and the
     pulled cost tables — those last because `-A` and the status line's merged
     windows would otherwise go on adding a server nobody pushes to.
@@ -1739,10 +1739,10 @@ def cmd_server_disconnect(args) -> None:
 def _split_allow_targets(targets: Sequence[str], entries: dict, path: Path) -> tuple[str, list[str]]:
     """Read a server URL and the project names out of one variadic argument list.
 
-    A leading URL is optional, so a name that push.toml does not carry is a
-    project. A URL push.toml does not carry is not: it stays the error it was,
-    because taking it for a project name would silently allow a project nobody
-    has.
+    A leading URL is optional, so a name that push.toml does not have is a
+    project. A URL push.toml does not have is not: it stays the error it was,
+    because taking it for a project name would allow a project nobody has,
+    with no error.
     """
     first = targets[0]
     if first in entries:
@@ -1819,7 +1819,7 @@ def cmd_server_exclude(args) -> None:
 def cmd_server_status(args) -> None:
     """Print what each configured server knows this machine as, and under what policy.
 
-    A bare `ccreport server` lands here too, and it parsed no subparser, so
+    A bare `ccreport server` calls this too, and it parsed no subparser, so
     --config is absent from that namespace rather than None.
     """
     from ccreport import push
@@ -1836,15 +1836,15 @@ def cmd_server_status(args) -> None:
         try:
             health = fetch_health(server.url, server.token)
             known_as = f"{health.get('label')} ({health.get('machine_id')})"
-            holding = f"{health.get('records', 0)} records"
+            records = f"{health.get('records', 0)} records"
             drift = protocol.describe(
                 health.get("protocol", protocol.PRE_VERSIONING),
             )
         except RemoteError as exc:
-            known_as, holding = "unreachable", str(exc)
+            known_as, records = "unreachable", str(exc)
         console.print(f"  known as     {known_as}")
-        console.print(f"  holding      {holding}")
-        # None means the health call never landed, which is not the same claim
+        console.print(f"  stores       {records}")
+        # None means the health call failed, which is not the same claim
         # as "agreed": nothing was compared.
         agreement = "not compared" if drift is None else (drift or "agreed")
         console.print(f"  protocol     {protocol.PROTOCOL_VERSION} on this machine")
@@ -1903,10 +1903,10 @@ def cmd_push(args) -> None:
     failed = False
     for result in results:
         if result.blocked:
-            # Named, not silent: a gated machine that pushes nothing all week
+            # Printed, because a machine outside its allowed networks all week
             # looks broken unless it says which network it was waiting for.
             console.print(
-                f"[bold]{result.server}[/bold]: skipped, this machine holds no address in "
+                f"[bold]{result.server}[/bold]: skipped, this machine has no address in "
                 f"{', '.join(result.blocked_by)}",
             )
             continue
@@ -1922,8 +1922,8 @@ def cmd_push(args) -> None:
             f"({result.records} records{samples}{pulled}{declared})",
         )
         if result.unattributed:
-            # Said out loud, because the alternative it replaces was silent: a
-            # record no account_events entry covers used to travel under a
+            # Printed, because the alternative it replaces printed nothing: a
+            # record no account_events entry covers used to be sent under a
             # placeholder account and turn up on the server as a third person.
             console.print(
                 f"  {result.unattributed} records without a known account were left here. "
@@ -1943,7 +1943,7 @@ next pull replaces the row with one per model."""
 
 
 class RemoteSpend(NamedTuple):
-    """What the pulled tables hold for one report's filters."""
+    """What the pulled tables have for one report's filters."""
 
     records: list[UsageRecord]
     machines: set[str]
@@ -1951,7 +1951,7 @@ class RemoteSpend(NamedTuple):
 
     Counted here rather than off the records: a record's project is the name its
     machine pushed, and two machines working on one repo push the same one. The
-    only row that carries a machine in its name is a redacted one, so counting
+    only row that has a machine in its name is a redacted one, so counting
     project prefixes said 48 where one machine had 48 projects."""
 
 
@@ -1967,7 +1967,7 @@ def _remote_records(
 
     Never deduped against the local corpus and never needing to be — the server
     excluded by dedup identity everything this machine pushed, so what these
-    rows carry is spend that is genuinely elsewhere.
+    rows contain is spend that is genuinely elsewhere.
     """
     account = cache_db.read_latest_account() or {}
     uuid = account.get("account_uuid")
@@ -2037,7 +2037,7 @@ def _session_note(merge_all: bool, remote: RemoteSpend) -> None:
 
     A restricted machine strips the session id before it pushes, and a pulled
     row is one day of one machine rather than one session either way. Saying so
-    beats printing a short list as if it were the whole of one.
+    is better than printing a short list as if it were the whole of one.
     """
     if not remote.records:
         return
@@ -2115,7 +2115,7 @@ def _warn_unreachable_history(kind: str, value: str, target: str) -> None:
     reach = f"only those stored as {implied!r}" if implied else "none of them"
     signal = "remote" if kind == "remote" else "cwd"
     print(
-        f"note: {n} cached record(s) from purged logs carry no {signal} to match "
+        f"note: {n} cached record(s) from purged logs have no {signal} to match "
         f"on, so this rule reaches {reach}.\n"
         f"      Any older usage still grouped elsewhere: "
         f"ccreport merge <that-name> {target}",
@@ -2135,9 +2135,9 @@ SHIPPED_SCRIPTS = (
 
 
 def scripts_dir() -> Path | None:
-    """The directory holding those wrappers, or None where neither layout is here.
+    """The directory containing those wrappers, or None where neither layout is here.
 
-    A wheel carries them at ccreport/scripts/; a checkout has them in bin/,
+    A wheel has them at ccreport/scripts/; a checkout has them in bin/,
     which is where the wheel copied them from.
     """
     installed = Path(__file__).resolve().parent / "scripts"
@@ -2151,7 +2151,7 @@ def cmd_scripts() -> None:
     """Print one wrapper path per line.
 
     Claude Code's settings.json takes a path rather than a command on PATH, so
-    a machine that installed the wheel needs to be told where these landed.
+    a machine that installed the wheel needs to be told where these were installed.
     """
     directory = scripts_dir()
     found = [directory / name for name in SHIPPED_SCRIPTS
@@ -2228,7 +2228,7 @@ def cmd_adopt(args) -> None:
 
     One backdated row does the whole job, because attribution takes the newest
     event at or before each record: an event older than every record is the one
-    every otherwise-unattributed record lands on. Nothing is rewritten, no
+    every otherwise-unattributed record resolves to. Nothing is rewritten, no
     record cache is invalidated, and undoing it is a single DELETE.
 
     Exits 1 when the capture log is empty — there is no identity to adopt under.
@@ -2349,9 +2349,9 @@ def _tier_line(row: dict) -> str:
 
 
 def cmd_tiers(args) -> None:
-    """Declare plan changes the capture log never saw, list them, or drop them.
+    """Declare plan changes the capture log never recorded, list them, or drop them.
 
-    The receipts are the source: `account_events` holds a tier only where a
+    The receipts are the source: `account_events` has a tier only where a
     render happened to catch one, so a machine that started reporting after its
     first record has no entitlement behind most of its history, and
     `ccreport limits` prints a fill rate with nothing to set it beside.
@@ -2427,9 +2427,9 @@ def _instance_extra(
     """Extra usage billed while *inst* ran, or None where nothing bounds it.
 
     From the window opening to its reset, or to now while it is still open —
-    not from the moment it was seen full, and not gated on Hit. Credits are
+    not from the moment it was seen full, and not limited to windows with a Hit. Credits are
     billed by whichever limit ran out, which is rarely this one: a session
-    window filling bills against a week window that stands at 44%, and a window
+    window filling bills against a week window that is at 44%, and a window
     sampled at 99% had run out too and the render that would have said so never
     happened. Both are in this machine's history.
 
@@ -2554,7 +2554,7 @@ def _limits_entry(
     """One instance as JSON: raw floats and epochs, nothing formatted.
 
     The point of --json here is arithmetic somewhere else — plotting a fill
-    curve, correlating a tier change with the week it landed — so every number
+    curve, correlating a tier change with the week it happened in — so every number
     goes out as stored and the local-time rendering stays in the table.
     """
     when = _as_local(inst.attributed_at)
@@ -2756,7 +2756,7 @@ def report_limits(
         # that changed them; the sample count is how the numbers were arrived
         # at, not one of them. Cache goes before Extra because Extra is real
         # money and a cache share is a diagnostic. Extra goes last and only to save the scoped
-        # table, which carries a Model column the other three do not: at 80
+        # table, which has a Model column the other three do not: at 80
         # columns dropping the first three still leaves it a character short,
         # and Rich's answer to that is to ellipsize every column at once.
         _fit_columns(table, ("Tier", "Account", "Samples", "Cache", "Extra"))
@@ -2777,7 +2777,7 @@ further back, never nearer.
 def _archive_cutoff(min_age_days: int) -> float:
     """The newest instant `ccreport archive` may fold, as an epoch second.
 
-    Two bounds, and the older wins. The age bound is *min_age_days* back from
+    Two bounds, and the older is used. The age bound is *min_age_days* back from
     local midnight. The other is `ccreport limits`: it prices each rate-limit
     window against the records covering its fill span, rate_limit_snapshots is
     never pruned, and a window's span reaches back from its oldest reading by
@@ -2828,8 +2828,8 @@ class ArchivePlan(NamedTuple):
     records: int
     """Cached record rows the fold would delete.
 
-    Every row of every folded file, not the calls the archive ends up carrying:
-    more than half of them lost a dedup and were never in a report, and a
+    Every row of every folded file, not the calls the archive ends up with:
+    more than half of them were dropped by the dedup and were never in a report, and a
     preview that counted only the survivors would under-report the delete by
     that much."""
     held_back: dict[str, str]
@@ -2844,7 +2844,7 @@ def _archive_dedup_pass(files: list[Path], records_by_file: dict) -> dict:
     of a live message is dropped from the archive exactly as the report drops
     it, rather than folded in and then added back beside the live one.
 
-    Returns the _keep bundle, so the orphan pass below carries on with the same
+    Returns the _keep bundle, so the orphan pass below continues with the same
     seen_keys. The override and the change log are deliberately left out: a
     dedup key is a function of neither, and the archive stores the raw identity
     that both of them resolve at read time.
@@ -2893,8 +2893,8 @@ def _plan_archive(min_age_days: int) -> tuple[ArchivePlan, float]:
             continue
         kept_by_path[path] = kept
 
-    # A record archived here stops taking part in the dedup, so anything it beat
-    # and left in the table would start counting. Nothing on a real machine is
+    # A record archived here stops taking part in the dedup, so any copy dropped in its
+    # favour and left in the table would start counting. Nothing on a real machine is
     # in that state — a message id belongs to one session log — but a fold is
     # not undoable, so the collision is checked rather than assumed away.
     won = {
@@ -2931,7 +2931,7 @@ def _plan_archive(min_age_days: int) -> tuple[ArchivePlan, float]:
 
 
 def _dedup_keys(records: list[UsageRecord]) -> set[str]:
-    """The dedup identities *records* carry, skipping the ones that have none."""
+    """The dedup identities *records* have, skipping the ones that have none."""
     keys = set()
     for rec in records:
         key = dedup_identity(
@@ -2987,7 +2987,7 @@ def cmd_archive(args) -> None:
         )
         console.print(f"Drop: [cyan]{plan.records}[/cyan] rows from ccreport_records")
         console.print("[dim]Every folded file stops being pushed: the server keys "
-                      "a file on (machine, path) and replaces what it holds.[/dim]")
+                      "a file on (machine, path) and replaces what it has.[/dim]")
     if plan.held_back:
         reasons: dict[str, int] = {}
         for reason in plan.held_back.values():
@@ -3144,7 +3144,7 @@ def cmd_limits(args) -> None:
 
     rate_limit_snapshots and account_events answer how full each window got and
     who was drawing on it. What the filling cost is not in either — a sample
-    carries a percentage and no tokens — so the records covering the sampled
+    has a percentage and no tokens — so the records covering the sampled
     span are loaded too, and only that span: the window instances bound the
     load, and history nobody sampled buys this report nothing.
 
@@ -3152,7 +3152,7 @@ def cmd_limits(args) -> None:
     boundary reports the peak and fill time of the part inside the range, and
     the spend of that part.
 
-    The tables carry the windows whose tier is recorded; --json carries every
+    The tables have the windows whose tier is recorded; --json has every
     instance. A table is read down a column, and the history from before the
     tier columns cannot be compared with the rows under it, while --json is
     arithmetic somewhere else and drops nothing.
@@ -3181,7 +3181,7 @@ def cmd_limits(args) -> None:
         samples = [s for s in samples if s["ts"] <= until.timestamp()]
 
     # A placeholder reset (RL_MAX_LOOKAHEAD_S past its reading) is not a window
-    # and is left out silently. The tables print the reset time of every row, so
+    # and is left out without a message. The tables print the reset time of every row, so
     # a reader counting them against a stored total has the dates to do it with,
     # and a note above every run is a line nobody reads twice.
     samples = [s for s in samples if not implausible_reset(s)]
@@ -3208,7 +3208,7 @@ def cmd_limits(args) -> None:
     if not shown:
         print(
             "Every sampled window predates the tier columns in the account log, so "
-            "the tables would carry no comparison. `ccreport limits --json` prints "
+            "the tables would have nothing to compare. `ccreport limits --json` prints "
             "them as recorded.",
             file=sys.stderr,
         )
@@ -3259,7 +3259,7 @@ def _wrapped_span(span: wrapped.Span) -> str:
 
 
 def _wrapped_facts(rows: list[tuple[str, str]]) -> Table:
-    """Label and value, as Text throughout: a project name may hold a bracket."""
+    """Label and value, as Text throughout: a project name may contain a bracket."""
     grid = Table.grid(padding=(0, 2))
     grid.add_column(style="dim", no_wrap=True)
     grid.add_column(overflow="fold")
@@ -3365,7 +3365,7 @@ def _wrapped_server(needle: str):
     """The one push.toml server whose URL contains *needle*, or exit 2 naming them.
 
     The URL and not the label: a label names the machine, so every entry on one
-    machine carries the same one.
+    machine has the same one.
     """
     from ccreport import push
 
@@ -3447,7 +3447,7 @@ def main() -> None:
     # get_connection reads this once, when it opens the singleton connection.
     # An interactive report is a bad place to spend the once-a-day 72 MB copy;
     # the statusline's detached refresh takes it instead. An explicit setting
-    # from the environment wins.
+    # from the environment takes precedence.
     os.environ.setdefault("CLAUDE_CACHE_SNAPSHOT_DEFER", "1")
     parser = argparse.ArgumentParser(
         description="Analyze Claude Code, Codex and OpenCode token usage and API value.",
@@ -3537,7 +3537,7 @@ def main() -> None:
     pt.add_argument("--yes", "-y", action="store_true",
                     help="Skip the confirmation prompt")
 
-    # Where the wrappers landed, for the settings.json that has to name one.
+    # Where the wrappers are installed, for the settings.json that has to name one.
     sub.add_parser("scripts", help="Print the path of each shell wrapper this install ships")
 
     # Per-account spend ceilings, and the projections measured against them.
@@ -3547,7 +3547,7 @@ def main() -> None:
     pbs.add_argument("account", help="The account label, as the reports spell it")
     pbs.add_argument("amount", type=float, nargs="?", help="Ceiling in USD")
     pbs.add_argument("--renewal-day", type=int,
-                     help="Day of month the subscription renews; the usage API carries none")
+                     help="Day of month the subscription renews; the usage API does not return one")
     pbc = budget_sub.add_parser("clear", help="Forget an account's ceiling")
     pbc.add_argument("account", help="The account label")
 
@@ -3689,7 +3689,7 @@ def main() -> None:
         cmd_limits(args)
         return
     # The full record path, never the rollups: a rollup row has folded away the
-    # span each call carries. It prints its own tables and none of the others.
+    # span each call has. It prints its own tables and none of the others.
     if args.command == "speed":
         cmd_speed(args)
         return
@@ -3796,7 +3796,7 @@ def _run_local_report(args: argparse.Namespace, run: startup.ReportRun, *, inter
             remote = RemoteSpend([], set())
         merge_all = bool(getattr(args, "all", False))
         # `local` stays this machine's own throughout. The session report reads it
-        # even under -A: a pulled row is one day of one machine and carries no
+        # even under -A: a pulled row is one day of one machine and has no
         # session, so merging would add a bucket with no name to a table keyed on it.
         local = records
         if merge_all:
@@ -3866,7 +3866,7 @@ def _render_local_report(
                 "`ccreport server pull` fetches it again.", style="dim"))
 
     if command == "daily":
-        # args.models covers `ccreport -m daily`, where -m lands on the top-level parser.
+        # args.models covers `ccreport -m daily`, where the top-level parser reads -m.
         report_daily(records, breakdown=args.breakdown or args.models, nok=nok)
         _note()
     elif command == "monthly":

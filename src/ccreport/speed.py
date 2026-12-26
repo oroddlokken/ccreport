@@ -1,4 +1,4 @@
-"""How long a model took to answer, read off the timestamps a session log carries.
+"""How long a model took to answer, read off the timestamps in a session log.
 
 The log has no latency field. What it has is a timestamp per line: every content
 block of a reply — thinking, text, each tool_use — is a line of its own, stamped
@@ -46,7 +46,7 @@ rate takes the floor."""
 class RequestClock:
     """Pairs each reply with the user line that started it, in log order.
 
-    Feed it every user line and every reply block of one file as they come.
+    Pass it every user line and every reply block of one file as they come.
     A reply's start is fixed on its first block, so a tool_result logged
     between two blocks of the same reply cannot move it.
     """
@@ -108,7 +108,7 @@ class ReplyTracker:
     finished once the next reply starts or a turn ends: until then a later
     block can still move its end, and a rate read off half a reply is too high.
     A user line does not finish one, for the reason RequestClock does not let
-    it restart one — a tool_result can land between two blocks of a reply.
+    it restart one — a tool_result can come between two blocks of a reply.
     The output count is the first block's, which is the line the dedup keeps.
     """
 
@@ -224,7 +224,7 @@ class SpeedBucket:
     """One (period, model) cell of `ccreport speed`.
 
     Requests from the record path keep their samples, so the cell can answer a
-    median. Archived days add sums alone, and a cell holding any of them
+    median. Archived days add sums alone, and a cell with any of them
     answers with means for the whole cell — a median over the live half beside
     a mean of the archived half would be a number that is neither.
     """
@@ -343,9 +343,9 @@ def fold(
 ) -> dict[tuple[str, str], SpeedBucket]:
     """Fold deduped *records* and (day, model, duration_ms) *turns* into cells.
 
-    Keyed (period, model). A record carrying `speed` is an archived day and adds
-    its sums; any other adds its own span. A cell no request and no turn landed
-    in is not there, so a model whose every reply was untimed draws no row.
+    Keyed (period, model). A record with `speed` is an archived day and adds
+    its sums; any other adds its own span. A cell with no request and no turn
+    is not there, so a model whose every reply was untimed draws no row.
     """
     buckets: dict[tuple[str, str], SpeedBucket] = {}
     for rec in records:

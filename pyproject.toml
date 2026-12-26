@@ -154,7 +154,7 @@ ignore = [
   "D413",    # missing blank line after last section
   "D416",    # section name should end with colon
 
-  # Docstrings here carry rationale, not coverage. Requiring one everywhere buys
+  # Docstrings here state rationale, not coverage. Requiring one everywhere buys
   # filler: `main()`, a six-field NamedTuple, a one-line property.
   "D101",    # undocumented public class
   "D102",    # undocumented public method
@@ -189,7 +189,7 @@ ignore = [
   "G004",    # f-string in logging
   "T201",    # print — these are CLI tools whose output is the product
   "N806",    # uppercase function-local — per-render constants (SEP, DIM, DOT)
-  "PLW0603", # global — cache_db holds one connection per process by design
+  "PLW0603", # global — cache_db keeps one connection per process by design
   "PLW1510", # subprocess.run without check — every call site reads returncode
              # itself; check=True would raise where a probe should report
   "PTH109",  # os.getcwd
@@ -201,11 +201,11 @@ ignore = [
   "S603",    # subprocess without a literal argument list
   "S607",    # partial executable path — git/security/macmon/pmset come from PATH
   "PERF401", # manual list comprehension
-  "PERF403", # manual dict comprehension — these loops carry guards and comments
+  "PERF403", # manual dict comprehension — these loops have guards and comments
              #   a comprehension would bury
   "RUF001",  # ambiguous unicode in string
   "RUF002",  # ambiguous unicode in docstring — the em dash and → are intended
-  "SIM102",  # collapsible if — the nested guards carry their own comments
+  "SIM102",  # collapsible if — the nested guards have their own comments
   "SIM108",  # ternary instead of if/else
   "TC003",   # stdlib import into a TYPE_CHECKING block — collections.abc is
              # already loaded, so the block buys nothing and hides the import
@@ -228,7 +228,7 @@ extend-immutable-calls = [
 #   ARG     — fixtures and stub methods take arguments they ignore.
 #   PLC0415 — in-test imports keep the module under test out of collection.
 #   SLF001  — tests reach into internals on purpose.
-#   RUF012  — case tables live in class-level lists, shared by every method.
+#   RUF012  — case tables are in class-level lists, shared by every method.
 #   PLW0108 — a monkeypatch lambda mirrors the signature it stands in for.
 #   PT011   — the exception type is the assertion; its wording is not a contract.
 "tests/*.py" = ["D", "S", "ARG", "PLC0415", "SLF001", "RUF012", "PLW0108", "PT011"]
@@ -242,7 +242,7 @@ venv = ".venv"
 # inferred; strict wants a parameter type on every local helper and every
 # fixture, and answers with a wall of findings that say nothing about
 # correctness.
-# What standard still catches is the one that bites here: a helper returning
+# What standard still catches is the one that matters here: a helper returning
 # `dict | None` whose caller subscripts it.
 typeCheckingMode = "standard"
 stubPath = "./typings"

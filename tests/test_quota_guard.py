@@ -132,7 +132,7 @@ class TestArming:
         (stray / "bin" / "python3").chmod(0o755)
         marker, path_dir = _path_python(tmp_path)
         # Five levels below the stray prefix: what the wrapper's four ..-steps
-        # reach from the directory holding bin/.
+        # reach from the directory containing bin/.
         script = stray / "a" / "b" / "c" / "d" / "bin" / "quota-guard.sh"
         script.parent.mkdir(parents=True)
         shutil.copy(_WRAPPER, script)
@@ -146,7 +146,7 @@ class TestArming:
         assert marker.exists()
 
     def test_a_wheel_layout_runs_the_interpreter_beside_the_package(self, tmp_path):
-        """Under site-packages the prefix owns the package, so its python3 wins over PATH."""
+        """Under site-packages the prefix owns the package, so its python3 takes precedence over PATH."""
         prefix = tmp_path / "prefix"
         (prefix / "bin").mkdir(parents=True)
         prefix_marker = tmp_path / "prefix-ran"
@@ -283,7 +283,7 @@ class TestThreshold:
 
 
 class TestReadWindows:
-    """Which reading wins, and which absence is unknown rather than absent."""
+    """Which reading is used, and which absence is unknown rather than absent."""
 
     def test_the_session_file_supplies_s_and_w(self):
         _usage_row(session_percent=10, session_reset=_iso(NOW + 3600))
@@ -395,7 +395,7 @@ class TestSnapshotReadings:
         assert states == {"session": None, "sonnet": 66.0}
 
     def test_four_windows_each_keep_their_newest_row(self):
-        """Every window carries an older row at a higher percent, so a group
+        """Every window has an older row at a higher percent, so a group
         that picked the wrong row reads too high."""
         for i, window in enumerate(qg.WINDOW_LABELS):
             _snapshot(window, 90.0 + i, ts=NOW - 5000 - i, resets_in=1800 + i)

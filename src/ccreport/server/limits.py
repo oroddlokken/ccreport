@@ -165,7 +165,7 @@ def _merged_instances(
     one machine's: a plan change or an early reset restarts the percentage under
     an unchanged reset time, and a curve drawn across that fall belongs to neither quota. The
     machines are counted per stretch rather than per group, because the column
-    says who reported a reading of the row it sits on.
+    says who reported a reading of the row it is on.
     """
     by_key: dict[tuple, list[dict]] = {}
     uuids: dict[tuple, set[str]] = {}
@@ -246,7 +246,7 @@ def _extra_series(
 
     Unbounded in time on purpose. A span needs a reading at or before it to
     subtract from, and on a series sampled a few times a day that reading can
-    be older than any bound a page would set; the table holds one row per
+    be older than any bound a page would set; the table has one row per
     reading per machine, not one per call.
 
     Keyed on the displayed account, as the window rows are, so an alias typed on
@@ -294,7 +294,7 @@ def _instance_extra(
 def _row_order(row: WindowRow) -> tuple[int, str, float, int, str, str]:
     """`windows.instance_order` with the reset and the stretch reversed, then the account.
 
-    The stretch reverses with the reset it sits under, for the reason the reset
+    The stretch reverses with the reset it is under, for the reason the reset
     does: where a plan change split one window in two, the curve filling now is
     the one a page is opened for.
     """
@@ -405,7 +405,7 @@ def build(conn, days: int, now: datetime | None = None) -> LimitsView:
 
 
 WINDOW_CACHE_MAX = 128
-"""How many window pages `cached_window` holds before the oldest goes.
+"""How many window pages `cached_window` keeps before the oldest is evicted.
 
 Sized against the list they are clicked from: a 30-day toggle drew 89 window
 instances on the server this was measured on, where a page pickles at 10 KiB
@@ -418,11 +418,11 @@ _WINDOW_CACHE: dashboard.StampCache[WindowView] = dashboard.StampCache(WINDOW_CA
 
 
 def cached_build(database: db.Database, days: int, now: datetime | None = None) -> LimitsView:
-    """build(), held against the stamp `dashboard.cached_build` holds the index at.
+    """build(), cached under the stamp `dashboard.cached_build` caches the index under.
 
     One entry per (database, range toggle), as the index cache is: what a
     window cost is priced over the whole span the listed windows cover, and
-    that answer moves only when a push lands or the day rolls over.
+    that answer moves only when a push is stored or the day rolls over.
     """
     conn = database.connect()
     now = now or datetime.now(tz=UTC).astimezone()
@@ -436,7 +436,7 @@ def cached_build(database: db.Database, days: int, now: datetime | None = None) 
 def cached_window(database: db.Database, window: str, resets_at: float, model: str | None,
                   account: str, stretch: int = 0,
                   now: datetime | None = None) -> WindowView:
-    """build_window(), held the way `dashboard.cached_detail` holds an entity page.
+    """build_window(), cached the way `dashboard.cached_detail` caches an entity page.
 
     Keyed on the reset `windows.rl_window_key` rounds to rather than on the
     number in the URL, so the second of two links a rounding apart is served
@@ -482,8 +482,8 @@ def _fill_traces(instance: windows.WindowInstance, first: float, step: float,
 
     A bucket that machine took no reading in is None rather than 0, so the
     chart draws a gap where nobody was looking instead of a quota that emptied
-    and refilled. Where two of its renders land in one bucket the later reading
-    wins: the curve rises, and the newest reading is where the window stood.
+    and refilled. Where two of its renders fall in one bucket the later reading
+    is used: the curve rises, and the newest reading is the window's latest percentage.
     """
     traces: dict[str, list[float | None]] = {}
     for sample in instance.samples:
@@ -528,7 +528,7 @@ def _window_records(
 
 
 def _tiles(row: WindowRow) -> list[dashboard.Tile]:
-    """The six numbers the table row carries, each read against its own line."""
+    """The six numbers the table row has, each read against its own line."""
     instance, spend = row.instance, row.spend
     fill = instance.fill_s / 3600
     rate = instance.burn_pph

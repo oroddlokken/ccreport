@@ -1,6 +1,6 @@
 """The write side: one machine's batch in, one verdict per file out.
 
-A batch carries whole files and never part of one. That is what makes replacing
+A batch has whole files and never part of one. That is what makes replacing
 a file's rows wholesale correct, and it is why a crash can never leave the
 delete committed without its re-insert — both are in the same transaction as
 the records that arrived in the same request.
@@ -32,7 +32,7 @@ REJECTED = "rejected"
 
 
 class IngestRecord(BaseModel):
-    """One assistant message, as the client's record cache holds it.
+    """One assistant message, as the client's record cache has it.
 
     sid, project, cwd and repo are optional because a project a restricted
     machine has not opted in to pushes its token counts with exactly those
@@ -97,7 +97,7 @@ class IngestTurn(BaseModel):
 
     No session and no project, so there is nothing for a restricted machine to
     strip: the speed page reads the model and the duration, and a turn naming
-    a session would hand back what the file's records were redacted of. The
+    a session would return what the file's records were redacted of. The
     account is resolved on the client, as a record's is.
     """
 
@@ -129,14 +129,14 @@ class IngestFile(BaseModel):
 
 
 class IngestSample(BaseModel):
-    """One rate-limit reading, as the machine's snapshot table holds it.
+    """One rate-limit reading, as the machine's snapshot table has it.
 
     Nothing here is redacted and nothing needs to be: a window name, a
     percentage, a reset time and a model are not a project and not a session,
     so a restricted machine sends the same rows an open one does.
 
     The account pair is resolved on the client, as a record's is — a sample
-    names no account, and the change log that attributes it by timestamp lives
+    names no account, and the change log that attributes it by timestamp is
     on the machine that took it.
     """
 
@@ -166,10 +166,10 @@ class IngestExtra(BaseModel):
 class PullRequest(BaseModel):
     """Ask for the spend on *account_uuid* that this machine does not have.
 
-    Rides the ingest response rather than a report endpoint of its own: /v1/report
-    sits inside the network allowlist, so a pull through it answers nothing when
-    the laptop is away from home — which is exactly when the other machine's
-    spend is most missing. Ingest is token-authed and outside that gate.
+    Returned in the ingest response rather than by a report endpoint of its
+    own: /v1/report is inside the network allowlist, so a pull through it
+    returns nothing when the laptop is away from home — which is exactly when the other machine's
+    spend is most missing. Ingest is token-authed and outside that allowlist.
     """
 
     account_uuid: str
@@ -194,7 +194,7 @@ class DeclaredTier(BaseModel):
     """One plan change this server has declared for the asking account.
 
     No account field: the response is scoped to the one account the pull asked
-    about, and a machine signed in elsewhere has no business holding another's
+    about, and a machine signed in elsewhere has no use for another's
     plan history. No display name either — the client resolves identity off its
     own capture log, as `ccreport tiers` does.
     """
@@ -240,7 +240,7 @@ class IngestBatch(BaseModel):
     pushed in a month has already lost what it did not send."""
     pull: PullRequest | None = None
     """Set by `ccreport server pull` and `ccreport server sync`. A plain push
-    leaves it out and the response carries no remainder."""
+    leaves it out and the response has no remainder."""
 
 
 class FileResult(BaseModel):
@@ -264,7 +264,7 @@ class IngestResponse(BaseModel):
     """Extra-usage readings stored, reported on the same terms."""
     pull: PullResponse | None = None
     """The remainder, when the batch asked for one. Computed after the files in
-    the same request are stored, so a sync sees its own push."""
+    the same request are stored, so a sync reads its own push."""
 
 
 class HealthResponse(BaseModel):
@@ -279,7 +279,7 @@ def server_version() -> str:
     """The running build's version, or "unknown" if the package is not installed.
 
     The published image is that case: the Dockerfile copies ``src`` raw over a
-    venv built with ``--no-install-project``, so the version lives in the
+    venv built with ``--no-install-project``, so the version is in the
     image's ``org.opencontainers.image.version`` label and not here. Installing
     the project would cost the venv layer its cache on every source edit.
     """
@@ -305,7 +305,7 @@ def authenticate(
     """Resolve the bearer token to its machine, or refuse.
 
     401 with no detail for every failure. Saying which of unknown, malformed
-    and revoked applies tells a caller holding a wrong token that it once was
+    and revoked applies tells a caller with a wrong token that it once was
     a right one.
 
     Not behind the web UI's network allowlist on purpose: a machine pushes from
@@ -327,7 +327,7 @@ def enforce_body_limit(request: Request) -> None:
     """Refuse a batch bigger than the configured limit, naming the limit.
 
     Checked against Content-Length, which every HTTP client sending a JSON body
-    provides. A chunked request carries no length to check and is left to the
+    provides. A chunked request has no length to check and is left to the
     server in front; the limit exists so one oversized log is reported to its
     owner rather than retried forever, not as a defence against a crafted body.
     """
@@ -345,7 +345,7 @@ def _priced(rec: IngestRecord) -> float:
 
     Raises:
         LookupError: the model has no price at that timestamp. The file fails
-            loudly instead: a silently zeroed model is a week of money that
+            loudly instead: a model priced at zero is a week of money that
             looks like an idle week.
     """
     when = datetime.fromtimestamp(rec.ts, tz=UTC)
@@ -512,7 +512,7 @@ def ingest(
     _warm_rates(conn, batch.files)
     enabled = request.app.state.config.sources
     results = [_ingest_file(conn, auth.machine_id, item, now, enabled) for item in batch.files]
-    # After the files, so a batch carrying both leaves the more expensive half
+    # After the files, so a batch with both leaves the more expensive half
     # committed before this one opens a write transaction of its own.
     stored = db.store_rate_limit_samples(
         conn, auth.machine_id, [sample.model_dump() for sample in batch.samples],
@@ -520,8 +520,8 @@ def ingest(
     extra = db.store_extra_samples(
         conn, auth.machine_id, [reading.model_dump() for reading in batch.extra],
     )
-    # The one moment a truncation can land: this thread has just committed
-    # everything it holds, and a push is rare enough that asking costs a stat.
+    # The one moment a truncation can succeed: this thread has just committed
+    # everything it has, and a push is rare enough that asking costs a stat.
     db.truncate_wal(conn, request.app.state.db.path)
     return IngestResponse(
         machine_id=auth.machine_id, files=results, samples=stored, extra=extra,
@@ -536,9 +536,9 @@ def _remainder(
 
     *theirs* is the client's protocol, which decides the shape of the day rows.
 
-    Last in the handler, after the files this same request carried are stored,
-    so `ccreport server sync` reads a server that already holds what it just
-    sent — and the memo the fold sits behind is keyed on a content stamp that
+    Last in the handler, after the files in this same request are stored,
+    so `ccreport server sync` reads a server that already has what it just
+    sent — and the memo the fold is cached in is keyed on a content stamp that
     has already moved.
     """
     if request is None:
@@ -573,7 +573,7 @@ def health(request: Request, auth: Authenticated = Depends(authenticate)) -> Hea
     """Validate a token and describe what it belongs to.
 
     `ccreport server connect` calls this, so a token typed wrong fails at setup
-    rather than silently at the first push half an hour later.
+    rather than at the first push half an hour later, which prints nothing.
     """
     conn = request.app.state.db.connect()
     return HealthResponse(

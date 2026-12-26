@@ -1,6 +1,6 @@
 """The quota verdict the UserPromptSubmit and PreToolUse hooks share.
 
-Hook input carries no quota data, so every reading here comes from what a
+Hook input contains no quota data, so every reading here comes from what a
 status line render already stored. Stdlib only and no rich, for the reason the
 status line has none: PreToolUse runs before every tool call.
 """
@@ -99,7 +99,7 @@ class WindowState(NamedTuple):
 class Limits(NamedTuple):
     """The two lines one window is measured against, and what named them.
 
-    The variable names travel with the numbers so a message points at what the
+    The variable names are returned with the numbers so a message points at what the
     person set — the per-window variable where there is an override, and the
     global one everywhere else.
     """
@@ -129,7 +129,7 @@ class Verdict(NamedTuple):
 
 
 # ---------------------------------------------------------------------------
-# Where the readings sit
+# Where the readings are stored
 # ---------------------------------------------------------------------------
 
 
@@ -172,7 +172,7 @@ def _parse_iso_epoch(iso: str) -> float | None:
 def _reading(pct: Any, resets_at: Any, ts: Any, now: float, budget_s: float) -> Reading | None:
     """A candidate, or None when the percent or the stamp is unusable.
 
-    A missing resets_at is carried rather than rejected: it costs the warning
+    A missing resets_at is kept rather than rejected: it costs the warning
     its dedupe key and the rolled-window check, and neither is worth discarding
     a percent the source did send.
 
@@ -216,7 +216,7 @@ def _file_readings(session_id: str, now: float) -> dict[str, list[Reading]]:
 
 
 def _db_readings(now: float) -> tuple[dict[str, list[Reading]], dict[str, bool]]:
-    """Every candidate the cache holds, and which quotas the plan has.
+    """Every candidate in the cache, and which quotas the plan has.
 
     Its own read-only connection rather than cache_db.get_connection: that one
     runs the schema bootstrap and can write the daily snapshot, neither of
@@ -277,7 +277,7 @@ def _usage_readings(
 def _snapshot_readings(conn: Any, now: float, out: dict[str, list[Reading]]) -> None:
     """Fold each window's newest rate_limit_snapshots row into *out*.
 
-    A row lands only when the reading moved a whole percent, so its ts dates
+    A row is written only when the reading moved a whole percent, so its ts dates
     the last change and not the last observation — which is why the file above
     exists and this is the fallback.
     """
@@ -311,7 +311,7 @@ def read_windows(session_id: str, now: float) -> list[WindowState]:
     states = []
     for window in WINDOW_LABELS:
         fresh = [r for r in candidates.get(window, []) if r.age_s <= r.budget_s]
-        # The API's null loses to a fresh reading: S and W arrive on stdin and
+        # A fresh reading is used over the API's null: S and W arrive on stdin and
         # the row's copy of them is whatever the last full fetch left behind.
         if not fresh and applicable.get(window) is False:
             continue
@@ -514,8 +514,8 @@ def _save_warned(session_id: str, warned: dict[str, float]) -> None:
 def warning_is_new(session_id: str, v: Verdict) -> bool:
     """Whether this warning is the first for its window instance.
 
-    Keyed on resets_at, so the next window earns its own warning and the rest
-    of this one stays quiet. A window with no reset time cannot tell one
+    Keyed on resets_at, so the next window gets its own warning and this
+    one gets no second. A window with no reset time cannot tell one
     instance from the next, so its warning lasts the session.
     """
     if not v.window:
@@ -535,7 +535,7 @@ def warning_is_new(session_id: str, v: Verdict) -> bool:
 
 
 def hook_output(payload: dict, now: float, env: dict[str, str]) -> dict | None:
-    """What the hook prints, or None when the session may carry on.
+    """What the hook prints, or None when the session may continue.
 
     continue: false is the strongest stop a hook has — it halts this turn and
     leaves the session open for input. stopReason reaches the person, never

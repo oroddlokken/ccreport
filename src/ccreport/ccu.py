@@ -7,8 +7,8 @@ Was a zsh script that piped the fetch through jq. The fetch is still a
 subprocess: usage_api.main() coordinates a file lock, a cache TTL and a
 fetch-failure backoff on behalf of every reader, and it reports by printing and
 exiting. Calling it in-process would mean catching SystemExit and capturing
-stdout; the process boundary is the honest one, and it is the seam the tests
-stub.
+stdout; the process boundary is the honest one, and it is the call the tests
+replace.
 
 AUDIT: All calculations are documented in docs/calculation-reference.md.
 When changing any calculation, caching, or data format here,
@@ -36,7 +36,7 @@ BOLD = "\033[1m"
 BOLD_GREEN = "\033[1;32m"
 RESET = "\033[0m"
 
-# Pace colours, widest band last: the first threshold a delta clears wins.
+# Pace colours, widest band last: the first threshold a delta clears is used.
 _PACE_BANDS = (
     (15, "0;31"),   # red — overcooking
     (5, "0;33"),    # yellow — warm
@@ -111,8 +111,8 @@ def tz_name() -> str:
     """The zone's own name ("Europe/Oslo"), not the abbreviation it is in today.
 
     /etc/localtime is a symlink into the zoneinfo tree on macOS and most Linux,
-    and its tail is the only place the full name survives — a datetime carries
-    the offset, and time.tzname carries "CEST", which does not say which zone.
+    and its tail is the only place the full name survives — a datetime has
+    the offset, and time.tzname has "CEST", which does not say which zone.
     """
     try:
         target = str(Path("/etc/localtime").readlink())
@@ -178,7 +178,7 @@ def reset_line(reset_iso: str, now: float, zone: str) -> str:
 
     A reset at exactly midnight is a date the API gave no time for, so the
     clock is dropped rather than printed as "12am" — which would claim a
-    precision the response did not carry. A day further out than tomorrow gets
+    precision the response did not have. A day further out than tomorrow gets
     its date alongside the time, since "at 5pm" alone would read as today's.
     """
     epoch = iso_to_epoch(reset_iso)
@@ -367,7 +367,7 @@ def render(data: dict[str, Any], now: float, zone: str) -> list[str]:
         spent, limit = _num(data, "extra_spent"), _num(data, "extra_limit")
         detail = f"${spent:.2f} / ${limit:.2f} spent" if spent is not None and limit is not None else ""
         lines.append("")
-        # No reset: the API's extra_usage object carries no resets_at, and its
+        # No reset: the API's extra_usage object has no resets_at, and its
         # daily and weekly members are null even on an account with Extra
         # enabled, so there is nothing to count down to.
         lines += section("Extra usage", extra_pct, "", now, zone, detail)

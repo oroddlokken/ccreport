@@ -25,6 +25,7 @@
 - **Amounts are in English format in every browser.** Dates still follow the browser.
 - **Limits shows each window's peak as a bar beside the number**, amber from 50% and red from 80%.
 - **Weeks are written as their first and last day**, and model totals stand out on the Speed page.
+- **`ccreport server status`, `--help` text and the server's page hints use plain verbs.** The `holding` line in `ccreport server status` is now `stores`, so a script that reads that label has to change.
 
 ### Fixed
 

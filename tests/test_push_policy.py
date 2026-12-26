@@ -465,7 +465,7 @@ class TestConnectCommand:
         assert by_url["https://b.example"].token == "good"
 
     def test_a_bad_token_writes_nothing(self, tmp_path, monkeypatch, health):
-        """It fails now rather than silently at a background push in half an hour."""
+        """It fails now rather than at a background push in half an hour, which prints nothing."""
         path = tmp_path / "push.toml"
         with pytest.raises(SystemExit) as exit_info:
             self._run(monkeypatch, [
@@ -499,7 +499,7 @@ class TestConnectCommand:
         assert len(server.salt) == 32
 
     def test_the_names_resolve_through_a_merge_rule(self, tmp_path, monkeypatch, health):
-        """An alias has to match the name a record actually carries after merging."""
+        """An alias has to match the name a record actually has after merging."""
         cache_db.add_project_override("name", "ccr-old", "ccr-new")
         path = tmp_path / "push.toml"
         self._run(monkeypatch, [
@@ -824,7 +824,7 @@ class TestStatusCommand:
         assert "the token was refused" in out
 
     def test_a_failed_attempt_is_not_shown_as_a_push(self, tmp_path, monkeypatch, reachable):
-        """The stamp moves on every outcome, so it must not sit under 'last push'."""
+        """The stamp moves on every outcome, so it must not be under 'last push'."""
         path = _write_config(tmp_path)
         cache_db.write_push_attempt(
             "https://ccr.example.net", 500.0, 1, reason="refused: nothing is listening",
@@ -845,7 +845,7 @@ class TestStatusCommand:
     def test_a_bare_server_command_reads_the_default_config(
         self, tmp_path, monkeypatch, reachable,
     ):
-        """No subparser ran, so the namespace carries no --config to read."""
+        """No subparser ran, so the namespace has no --config to read."""
         path = _write_config(tmp_path)
         monkeypatch.setattr(push, "CONFIG_PATH", path)
         out = self._run(monkeypatch, ["server"])
@@ -1179,7 +1179,7 @@ class TestExclusionFailsClosed:
         }
 
     def test_a_typed_list_replaces_what_the_marker_held(self, tmp_path):
-        """`unexclude` is the one way back, and it carries the key to say so."""
+        """`unexclude` is the one way back, and it has the key to say so."""
         path = self._configured(tmp_path)
         push.write_server(path, "http://127.0.0.1:8787", {"exclude": []})
         assert push.load_config(path)[0].exclude == ()
@@ -1233,7 +1233,7 @@ class TestExcludeInThePolicyHash:
         The digest is pinned against the shipped REDACTION_SHAPE and
         RECORD_SHAPE on purpose: a bump to either re-pushes every machine's
         whole corpus, so it has to be a deliberate edit here as well. The
-        thread_id null-out did not need one -- no server held a record carrying
+        thread_id null-out did not need one -- no server had a record with
         the field under the old shape. RECORD_SHAPE's arrival did, to re-price
         stored rows with fast mode and 1-hour writes.
         """
@@ -1368,7 +1368,7 @@ class TestExcludeCommands:
         assert "now redacting kantine" in out
 
     def test_the_names_resolve_through_a_merge_rule(self, configured, monkeypatch):
-        """A name has to match what a record carries after merging, or the
+        """A name has to match what a record has after merging, or the
         project stays named under the one name every record uses."""
         cache_db.add_project_override("name", "kantine", "lunsj")
         self._run(monkeypatch, ["server", "exclude", "kantine", "--config", str(configured)])

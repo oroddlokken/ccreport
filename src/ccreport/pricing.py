@@ -537,7 +537,7 @@ MODEL_ALIASES: dict[str, str] = {
 
 TIER_THRESHOLD = 200_000
 
-# A model that offers fast mode carries its multiplier under this key, in the
+# A model that offers fast mode has its multiplier under this key, in the
 # period that priced it: platform.claude.com/docs/en/build-with-claude/fast-mode
 # names the models and their rates, all 2x on 2026-11-09. It multiplies the
 # whole call, cache writes and reads included ("prompt caching multipliers
@@ -559,7 +559,7 @@ LONG_PROMPT_KEY = "long_prompt"
 
 # Families the per-model week split buckets by, matched as substrings so a
 # model ID ("claude-fable-5"), an API display name ("Fable") and a statusline
-# label all land on the same key.
+# label all map to the same key.
 MODEL_FAMILIES = ("haiku", "sonnet", "opus", "fable")
 OTHER_FAMILY = "other"
 
@@ -611,7 +611,7 @@ def _period_index() -> tuple[tuple[datetime, ...], tuple[int, ...]]:
 
     Sorted rather than assumed sorted — the table is maintained in chronological
     order, but bisecting one that an edit left out of order would price against
-    the wrong period silently, where the old reverse walk only ever picked a
+    the wrong period with no error, where the old reverse walk only ever picked a
     later match.
     """
     global _PERIOD_INDEX
@@ -631,7 +631,7 @@ def find_pricing(model: str, ts: datetime | None = None) -> Mapping[str, float] 
     Bisects the effective dates for how many periods were in effect at *ts*,
     then resolves the model against that prefix — a lookup cached on the pair,
     since a corpus of records prices against a handful of models and as many
-    periods as `PRICING_HISTORY` has, however many records it holds.
+    periods as `PRICING_HISTORY` has, however many records it has.
     """
     resolved = MODEL_ALIASES.get(model, model)
 
@@ -649,9 +649,9 @@ def _pricing_in_effect(resolved: str, periods: int) -> Mapping[str, float] | Non
 
     Matched exactly in any period, then as a substring either way: the table
     keys some models by dated ID and some by family, and a record's model ID
-    carries whichever suffix the API sent. The exact pass spans every period
+    has whichever suffix the API sent. The exact pass spans every period
     first because one model's ID can be a substring of a newer one's —
-    claude-opus-5 of claude-opus-5-5 — and the newer period would win it.
+    claude-opus-5 of claude-opus-5-5 — and the newer period would match it.
     """
     _, order = _period_index()
     in_effect = order[:periods]
@@ -660,7 +660,7 @@ def _pricing_in_effect(resolved: str, periods: int) -> Mapping[str, float] | Non
         if resolved in models:
             return models[resolved]
     # OpenAI IDs require an explicit alias/exact match. A substring would
-    # silently price gpt-5.6-terra as Sol or a future variant as an older model.
+    # price gpt-5.6-terra as Sol or a future variant as an older model, with no error.
     if not resolved.startswith("claude-"):
         return None
     for i in reversed(in_effect):
@@ -725,7 +725,7 @@ it. A tier absent from every period has no price, which is not a price of zero
 — a month priced against one has to read as unpriced.
 
 Two maps because a seat and a plan are priced by different fields. An account
-on a team seat still carries a rate-limit tier — `default_claude_max_5x` is a
+on a team seat still has a rate-limit tier — `default_claude_max_5x` is a
 seat's bucket as readily as a personal Max plan's — so pricing off that field
 alone would charge a $100 seat at whatever the personal plan of the same limit
 costs. `seats` is checked first for that reason.
@@ -738,7 +738,7 @@ def _plan_index() -> tuple[tuple[datetime, ...], tuple[int, ...]]:
     """PLAN_PRICES' effective dates in order, and the periods they belong to.
 
     `_period_index` for the plan table, sorted for the same reason: bisecting a
-    table an edit left out of order prices against the wrong period silently.
+    table an edit left out of order prices against the wrong period with no error.
     """
     global _PLAN_INDEX
     if _PLAN_INDEX is None:
@@ -782,7 +782,7 @@ def seat_price(seat_tier: str | None, when: datetime | None = None) -> float | N
 def tier_set_price(tiers: Mapping[str, str | None], when: datetime | None) -> float | None:
     """What one declared tier set cost per month: the seat, else the plan.
 
-    The seat wins because it is the thing bought. A seat carries a rate-limit
+    The seat is used because it is the thing bought. A seat has a rate-limit
     tier too, and it is often a personal plan's — pricing off that would charge
     a team seat whatever the personal plan of the same limit costs, which is a
     different number and not one anybody was billed.
@@ -798,7 +798,7 @@ def tier_from(tiers: Mapping[str, str | None]) -> str | None:
 
     `cache_db.effective_limit_tier` and `tier_timeline.effective_tier` spelled
     once more, because this module may import neither: the status line defers
-    cache_db, and tier_timeline holds nothing but the stdlib on purpose.
+    cache_db, and tier_timeline imports nothing but the stdlib on purpose.
     """
     return tiers.get("user_rate_limit_tier") or tiers.get("organization_rate_limit_tier")
 
@@ -851,7 +851,7 @@ def prorated_plan_cost(
 
     A plan changed mid-cycle is billed prorated, so pricing a month as whichever
     plan happened to be running on the 1st would misprice five of the seven
-    months a year of receipts can hold. Each stretch pays its share of a monthly
+    months a year of receipts can have. Each stretch pays its share of a monthly
     rate, measured against the month it falls in.
 
     Against the month and never against the caller's span, which is the one
@@ -967,7 +967,7 @@ WEEK_WINDOW_S = 7 * 86400
 class RollingWindow(NamedTuple):
     """One rolling cost window: key prefix, span, and the label a report prints.
 
-    The label is carried rather than derived: `timedelta(hours=24)` is a day as
+    The label is stored rather than derived: `timedelta(hours=24)` is a day as
     far as timedelta is concerned, but the segment says 24H.
     """
 
@@ -1087,11 +1087,11 @@ def dedup_identity(
 
     Deliberately narrow. Progressive chunks of one streaming message share a
     message id but differ in their token counts, so the fallback keeps them
-    apart — collapsing those is dk's job and they do carry one. And None,
+    apart — collapsing those is dk's job and they do have one. And None,
     meaning never a duplicate, for a record with neither a message id nor a
     single token: that leaves only the session and the timestamp to tell two
     rows apart, which is not enough to delete one on. No stored row is in that
-    state today; the <synthetic> rows that come closest all carry a message id.
+    state today; the <synthetic> rows that come closest all have a message id.
     """
     if dk:
         return dk
@@ -1106,7 +1106,7 @@ def record_is_duplicate(rec: dict, seen_keys: set[str]) -> bool:
     """Whether cached record *rec* repeats one already counted.
 
     Marks it seen when it does not. Every reader of the cached records goes
-    through this one copy, so none of them can quietly keep a dedup rule the
+    through this one copy, so none of them can keep a dedup rule the
     others dropped.
     """
     key = dedup_identity(
@@ -1126,7 +1126,7 @@ def project_key(cwd: str) -> str:
 
     One spelling of the encoding: it names directories under
     ~/.claude/projects/ and scopes cache_db's cost-summary keys, where a
-    writer/reader disagreement would be a permanent silent cache miss rather
+    writer/reader disagreement would be a permanent cache miss with no error rather
     than an error. ccreport's reverse decoding is a separate problem — it has
     to resolve the "-" ambiguity — and stays separate.
     """
@@ -1138,7 +1138,7 @@ def project_path_prefixes(cwd: str, projects_dirs: list[Path]) -> list[str]:
 
     Each ends in a separator, which is what keeps a sibling project out: the
     directory name is the cwd with its slashes swapped, so /tmp/proj-other
-    lands as -tmp-proj-other and has -tmp-proj as a bare string prefix. The
+    becomes -tmp-proj-other and has -tmp-proj as a bare string prefix. The
     same trailing separator makes cache_db.prefix_range's half-open bounds
     select exactly this directory, so the SQL and the Python agree.
     """
@@ -1147,7 +1147,7 @@ def project_path_prefixes(cwd: str, projects_dirs: list[Path]) -> list[str]:
 
 
 def path_in_project(path: str, prefixes: Sequence[str]) -> bool:
-    """Whether a cached file path sits under any of *prefixes*."""
+    """Whether a cached file path is under any of *prefixes*."""
     return any(path.startswith(p) for p in prefixes)
 
 
@@ -1161,7 +1161,7 @@ def _get_projects_dirs() -> list[Path]:
 
 
 def _project_dir_prefix(path: str, projects_dirs: list[Path]) -> str | None:
-    """The `<projects dir>/<project>/` prefix *path* sits under, if any."""
+    """The `<projects dir>/<project>/` prefix *path* is under, if any."""
     for d in projects_dirs:
         root = str(d) + "/"
         if path.startswith(root):
@@ -1176,8 +1176,8 @@ class ProjectScope(NamedTuple):
 
     Two tests rather than one because they answer for different populations: a
     live file is placed by its path, while an orphaned record whose directory
-    is gone has only the *name* its parse froze into it. *resolve* is carried
-    so the orphan pass applies the same override rules that produced *name*.
+    is gone has only the *name* its parse froze into it. *resolve* is a field
+    so that the orphan pass applies the same override rules that produced *name*.
     """
 
     name: str
@@ -1189,7 +1189,7 @@ def project_scope(cwd: str, projects_dirs: list[Path]) -> ProjectScope:
     """Resolve the project *cwd* belongs to, following any `ccreport merge`.
 
     With no merge rules this is the cwd's own directory and the name a record
-    logged from it carries — one table read, and nothing else. With rules, the
+    logged from it has — one table read, and nothing else. With rules, the
     name becomes the merge target and the prefixes grow to cover every other
     project directory that resolves to that same target: a merge has to mean
     "these are one project" for the statusline's cost windows as much as for
@@ -1218,7 +1218,7 @@ def project_scope(cwd: str, projects_dirs: list[Path]) -> ProjectScope:
     except Exception:  # noqa: BLE001
         return unmerged
 
-    # The cwd's own cached logs carry the identity parse_jsonl_file derived for
+    # The cwd's own cached logs have the identity parse_jsonl_file derived for
     # them, including the git remote this module will not shell out for.
     signals = next(
         ((repo, rec_cwd or cwd, project or name_for_cwd(cwd))
@@ -1301,7 +1301,7 @@ def _line_cost(
 
     Skipped: anything that is not a well-formed assistant record, and any record
     whose dedup_identity is already in *seen_keys* — which this adds to, so one
-    logged message counts once however many files or appended chunks carry it.
+    logged message counts once however many files or appended chunks contain it.
 
     Only the log's own dedup key is returned: the fallback identity is a
     read-time device, and callers persist what they get as durable dedup keys.
@@ -1360,7 +1360,7 @@ def _iter_jsonl_costs(
     """Yield (cost, timestamp, dedup_key, model) for each unique assistant record.
 
     Deduplicates via *seen_keys* (modified in-place), by dedup_identity — so a
-    record whose log carried no message id or requestId is still matched
+    record whose log had no message id or requestId is still matched
     against its twin, on tokens and timestamp.
 
     Read as bytes so this and the session scanner, which needs byte offsets to
@@ -1400,13 +1400,13 @@ def _digest(data: bytes) -> str:
 
 
 class _DigestKeys(set):
-    """A dedup-key set holding an 8-byte digest of every key put into it.
+    """A dedup-key set that stores an 8-byte digest of every key put into it.
 
     The session cache persists this set between renders — one entry per logged
     message — so it stores what is only ever compared for equality at its
     smallest: 16 hex characters against the ~60 bytes of a message-id/request-id
     pair, or rather more for a content fallback key. Iteration yields the
-    digests, which is what the stored blob holds and what `load` takes back.
+    digests, which is what the stored blob contains and what `load` takes back.
     """
 
     @classmethod
@@ -1450,7 +1450,7 @@ class _SessionCostState(NamedTuple):
 def _encode_session_state(state: _SessionCostState) -> str:
     """Serialise the cursors and dedup keys into the fingerprint column.
 
-    The column is opaque TEXT to cache_db, so the state rides in it as one JSON
+    The column is opaque TEXT to cache_db, so the state is stored in it as one JSON
     blob rather than needing a schema of its own. The cost is not in here — it
     has a column already, and one home keeps the two from disagreeing.
 
@@ -1531,7 +1531,7 @@ def _scan_session_file(
     would be missed, which no Claude Code writer does.
 
     Only whole lines move the offset. A writer caught mid-append leaves a
-    partial last line, and the next render sees it complete.
+    partial last line, and the next render reads it complete.
     """
     offset = cursor.offset if cursor else 0
     reply = ReplyTracker.load(cursor.reply) if cursor and cursor.reply else ReplyTracker()
@@ -1596,7 +1596,7 @@ def _line_epoch(rec: dict) -> float | None:
 
 
 def _track_reply(reply: ReplyTracker, rec: dict) -> None:
-    """Feed one reply line to *reply*, keyed the way scan.parse_jsonl keys it."""
+    """Pass one reply line to *reply*, keyed the way scan.parse_jsonl keys it."""
     fields = extract_assistant_fields(rec)
     if fields is None:
         return
@@ -1667,7 +1667,7 @@ class SessionUsage(NamedTuple):
     """A session's cost and the model families its records were billed to.
 
     The families cover the whole session log, subagent records included, so a
-    main model of one family and a Task subagent of another both land here.
+    main model of one family and a Task subagent of another are both included here.
     """
 
     cost: float
@@ -1675,7 +1675,7 @@ class SessionUsage(NamedTuple):
     last_rate: float | None = None
     """Output tok/s of the session's newest finished reply that has one
     (speed.ReplyTracker), across its files, subagents included. None for a
-    session with none yet, and for a purged one: the cached records carry
+    session with none yet, and for a purged one: the cached records have
     the span, but nothing renders a session whose log is gone."""
 
 
@@ -1795,9 +1795,9 @@ def _accumulate_orphaned_costs(
     A record counts toward the project either by the directory it was cached
     under or by *project_name*, which is the cwd's project with any merge rule
     already applied — *resolve* puts the record through the same rules, so both
-    sides of the comparison land on the merge target before it is made.
+    sides are resolved to the merge target before they are compared.
 
-    The untimed bucket is left alone: the caller is handed only the records
+    The untimed bucket is left alone: the caller gets only the records
     inside its widest window, and their all-time share is in the stored orphan
     totals (_orphan_alltime_totals), which cover every orphaned record rather
     than the recent ones. Adding it here too would count it twice.
@@ -1836,11 +1836,11 @@ def _accumulate_orphaned_costs(
 def _orphan_alltime_fingerprint(orphan_paths: set[str]) -> str:
     """Digest of every input the stored orphan all-time rows froze an answer to.
 
-    Any mismatch rebuilds them, so a part missing here is silently wrong
-    numbers — the same contract as ccreport's rollup fingerprint, and the same
-    two halves: what the DB holds (cache_db.orphan_alltime_stamp) and what
+    Any mismatch rebuilds them, so a part missing here gives wrong numbers
+    with no error — the same contract as ccreport's rollup fingerprint, and the same
+    two halves: what the DB has (cache_db.orphan_alltime_stamp) and what
     prices it. pricing.py is hashed because the rows store a cost, and almost
-    no cached record carries a stored cost at all — they are priced from their
+    no cached record has a stored cost at all — they are priced from their
     tokens on every read, so a price edit moves the total with no record change
     to notice.
 
@@ -1854,7 +1854,7 @@ def _orphan_alltime_fingerprint(orphan_paths: set[str]) -> str:
     """
     # hashlib at call time, not import time: this runs at most once per render
     # and test_importing_pricing_touches_neither_zoneinfo_nor_the_repo_roots_config
-    # holds the module's import cost to what every render actually needs.
+    # limits the module's import cost to what every render actually needs.
     from hashlib import sha256
 
     from ccreport.cache_db import archive_stamp, orphan_alltime_stamp
@@ -1905,9 +1905,9 @@ def _build_orphan_alltime(
             key = (prefix, rec.get("project") or "",
                    rec.get("cwd") or "", rec.get("repo") or "")
             buckets[key] = buckets.get(key, 0.0) + cost
-    # The archive holds the same kind of history one fold coarser: purged files
+    # The archive has the same kind of history one fold coarser: purged files
     # whose records are gone. Its rows are already deduped and already priced,
-    # and they carry the bucket key outright, so they are added rather than
+    # and they have the bucket key as columns, so they are added rather than
     # walked. Without this an archive run reads as a machine that never spent.
     for row in load_ccreport_archive():
         _day, _oslo, _sid, project, _model, cwd, repo, prefix = row[:8]
@@ -1978,7 +1978,7 @@ def _apply_orphan_alltime(
 def pace_days() -> int:
     """The pace window in days from CLAUDE_CODE_PACE_DAYS, default 7.
 
-    Lives here rather than in either reader because the status line's pace
+    Defined here rather than in either reader because the status line's pace
     segment and `ccu`'s pace line answer to the same variable, and a user who
     sets it to 5 is entitled to have both of them mean it. Out-of-range and
     unparseable both fall back to 7 — a pace of 0 would divide by zero and a
@@ -2319,7 +2319,7 @@ def compute_costs(
     one window's worth, not the whole table. all_time is the exception it is
     worth reading the rest of this function for — it has no cutoff to be
     bounded by, and its two halves are pre-summed elsewhere instead. Live
-    files' shares sit in file_costs, keyed by (mtime_ns, size); purged files'
+    files' shares are in file_costs, keyed by (mtime_ns, size); purged files'
     in ccreport_orphan_costs, keyed by a fingerprint over the orphan set.
     """
     from ccreport.cache_db import (

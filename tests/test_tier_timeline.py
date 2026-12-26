@@ -97,7 +97,7 @@ class TestParse:
         ],
     )
     def test_it_refuses_rather_than_dropping_a_line(self, text, expected):
-        """A silently dropped line leaves a gap shaped like a plan never had."""
+        """A line dropped with no error leaves a gap shaped like a plan never had."""
         with pytest.raises(ValueError, match=expected):
             tier_timeline.parse(text)
 
@@ -174,7 +174,7 @@ class TestRender:
 
 
 class TestEffectiveTier:
-    """The per-user bucket wins; the org pool is what it would have shared."""
+    """The per-user bucket takes precedence; the org pool is what it would have shared."""
 
     def test_the_user_tier_wins(self):
         assert tier_timeline.effective_tier({
@@ -274,7 +274,7 @@ class TestStretches:
         assert [b for _, b, _ in spans[:-1]] == [a for a, _, _ in spans[1:]]
 
     def test_an_unpriced_opening_is_carried_rather_than_dropped(self, timeline):
-        """Dropping it would quietly shorten the month it is part of."""
+        """Dropping it would shorten the month it is part of."""
         assert timeline.stretches("home", *self.FEB)[0][2] is None
 
     def test_a_stretch_carries_every_tier_field_not_the_resolved_one(self):

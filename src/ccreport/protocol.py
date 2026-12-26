@@ -1,6 +1,6 @@
 """The version the push client and a ccreport server agree on over the wire.
 
-One integer, bumped by hand, and separate from everything else that carries a
+One integer, bumped by hand, and separate from everything else that has a
 number. The package version comes off the newest `vX.Y.Z` tag through
 hatch-vcs and moves with every release whether or not the bytes did, so it
 cannot say whether a payload will be understood. Nor can a commit sha: every
@@ -35,7 +35,7 @@ PRE_VERSIONING = 0
 
 Every build before this constant existed. A client reads it off a server that
 answered without a `protocol` key, and the server reads it off a batch that
-carried none; either way it is lower than any real version, so the ordinary
+had none; either way it is lower than any real version, so the ordinary
 comparison decides what happens.
 """
 

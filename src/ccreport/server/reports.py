@@ -81,19 +81,19 @@ def project_display(
 
     A named project is drawn under its alias where this server has one for that
     (machine, name) pair. Two machines that checked one repo out under
-    different names are one row once both pairs carry the same alias, and the
+    different names are one row once both pairs have the same alias, and the
     stored records keep the names they arrived with.
 
     A restricted machine sends a NULL project for everything it has not opted
-    in to, and every one of those rows lands under one name per account: how
+    in to, and every one of those rows goes under one name per account: how
     many private projects there are, and what each costs, is the shape of the
     work and is the thing being kept back.
 
     Named off the account, with the alias replacing the whole account segment
-    rather than sitting beside it — the point of naming an account is that the
+    rather than being shown beside it — the point of naming an account is that the
     login email stops being drawn.
 
-    The server holds no push policy, so it cannot tell a NULL project sent by a
+    The server has no push policy, so it cannot tell a NULL project sent by a
     restricted machine from a NULL sent by anything else. Nothing else sends
     one today; the day something does, this needs a column to key on instead.
     """
@@ -183,14 +183,14 @@ def load(conn: sqlite3.Connection, filters: Filters | None = None) -> list[Merge
     Two machines sharing a synced home directory both stored their copy of the
     same call. Here they collapse to one, keyed by account and dedup key, and
     the copy that survives is the one with the lowest id — the machine that
-    reported it first. So a synced log neither double-counts nor silently
+    reported it first. So a synced log neither double-counts nor
     erases one machine's contribution.
 
-    A record with no dedup key is kept as it stands: the log carried nothing to
+    A record with no dedup key is kept as it stands: the log had nothing to
     match it on, and dropping it would lose a real call.
 
-    Where the filters cannot move which copy wins, the stored flag drops the
-    losers in SQL and the loop below finds nothing left to collapse. That is
+    Where the filters cannot move which copy is kept, the stored flag drops the
+    other copies in SQL and the loop below finds nothing left to collapse. That is
     half the table on a corpus two machines have both pushed — rows this used to
     read, build a UsageRecord for, and throw away. The loop stays because it is
     what answers the filtered case, where no stored flag can.
@@ -233,7 +233,7 @@ def _as_merged(
 ) -> MergedRecord:
     """One stored row as the record the aggregation understands.
 
-    day and oslo_date travel on the record rather than being re-derived: they
+    day and oslo_date are stored on the record rather than being re-derived: they
     were computed against the machine's own zone at ingest, and the server's is
     nobody's working day.
     """
@@ -286,14 +286,14 @@ def _narrows_dedup(filters: Filters) -> bool:
     """Whether *filters* can change which copy of a shared call survives.
 
     Project and machine can. Ask for the desk alone and the desk's copy of a
-    synced call wins, where over both machines the laptop's did; ask for one of
-    the two names a repo was checked out under and that machine's copy wins.
+    synced call is kept, where over both machines the laptop's did; ask for one of
+    the two names a repo was checked out under and that machine's copy is kept.
     Both are what a page about one machine or one project is for.
 
     Account cannot: the dedup groups by account already, so narrowing to one
     account leaves every group inside it whole. Tool cannot either: source is
     part of the dedup identity. Neither can the date bounds --
-    two copies of one call carry the ts their log gave them, so no bound splits
+    two copies of one call have the ts their log gave them, so no bound splits
     a pair.
     """
     return filters.project is not None or filters.machine is not None
@@ -304,7 +304,7 @@ def _dedup_clause(
 ) -> tuple[str, list]:
     """load()'s dedup, stated in SQL, and the parameters it binds.
 
-    The lowest id per (account, dedup key) wins and a record with no key is
+    The lowest id per (account, dedup key) is kept, and a record with no key is
     kept as it stands.
 
     Where the filters cannot move that answer — which is every page this server
@@ -346,7 +346,7 @@ def load_grouped(conn: sqlite3.Connection, filters: Filters | None = None) -> li
     """The same records load() returns, pre-folded by SQL to one per GROUP_COLS.
 
     A page that only ever sums cannot tell these from the records they stand
-    for: each carries its group's summed tokens and cost, its call count in
+    for: each has its group's summed tokens and cost, its call count in
     `count`, and the day and Oslo date every row in it shares. It is the same
     trick the CLI's rollup table plays, and the aggregation is the same code.
 
@@ -397,10 +397,10 @@ def load_bucketed(
     same buckets, and a breakdown sums them all.
 
     `FLOOR` rather than a bare `CAST`, which truncates toward zero and would
-    put the bucket before the origin in the one after it. Each group carries
+    put the bucket before the origin in the one after it. Each group has
     its earliest instant, as `load_grouped`'s do, and that instant is inside
     the group's own bucket — so a caller that recomputes the position from it
-    lands where the grouping put it, with no rounding to agree about.
+    gets the bucket the grouping put it in, with no rounding to agree about.
 
     Every field is real; nothing here is hollowed out. The one thing folded
     away is which call within a (identity, bucket) pair was which, which is
@@ -513,7 +513,7 @@ def load_turns(
     Where the machine withheld that name, they name none and no project matches.
 
     The filter runs before the dedup, as it does for a record. The first copy by
-    rowid wins, the rule a record's dedup keeps; a turn with no uuid stands for
+    rowid is kept, the rule a record's dedup keeps; a turn with no uuid stands for
     itself.
     """
     filters = filters or Filters()
@@ -746,8 +746,8 @@ def project_overview(conn: sqlite3.Connection) -> list[dict]:
     the raw sum drew 2.16x what the project page drew for the same rows.
 
     The surviving copy is the lowest id per (account, dedup key) across the
-    whole table, so a call two machines both pushed lands on whichever one's
-    copy won. That is the trade account_overview already makes and what the
+    whole table, so a call two machines both pushed counts for whichever one's
+    copy was kept. That is the trade account_overview already makes and what the
     dashboard shows, and the Records column counts the same set the cost does.
 
     A record whose project is NULL is left out: a restricted machine stripped
@@ -773,10 +773,10 @@ def project_overview(conn: sqlite3.Connection) -> list[dict]:
 
 
 def nok_context(merged: list[MergedRecord], *, mva: bool = True) -> NokCtx:
-    """A NokCtx over the rates this server holds for the dates in *merged*.
+    """A NokCtx over the rates this server has for the dates in *merged*.
 
     The server converts, so two clients cannot disagree about the same week.
-    Each record converts at its own Oslo date, which travelled with it from
+    Each record converts at its own Oslo date, which was sent with it from
     ingest — not at the date the report was asked for.
     """
     if not merged:

@@ -11,7 +11,7 @@ not agent-skips.
 
 Work in this order: (1) high-priority bugs, (2) high-priority features,
 (3) standard bugs, (4) standard features. Ask the user which comes first when
-two issues sit in the same tier.
+two issues are in the same tier.
 
 Make separate parallel Bash tool calls for multiple `dcat` commands instead of
 chaining them with `&&` and `echo` separators.
@@ -24,8 +24,8 @@ marked as you reach it.
 When the user reports a bug or asks for a change, ask whether to create an
 issue before you write code. Set labels with `--labels` (`cli`, `api`, `docs`,
 `testing`, `refactor`, `ux`, `performance`). `--labels` takes one comma- or
-space-separated value and a second `--labels` flag overwrites the first,
-dropping labels silently — pass them all in one flag and confirm with
+space-separated value and a second `--labels` flag overwrites the first
+with no message — pass them all in one flag and confirm with
 `dcat show`.
 
 When research produces findings for an existing issue, ask as two separate
@@ -85,7 +85,7 @@ ccreport, because scan.py stamps the span at parse time and the status line
 reads the same derivation. The span and the turns are pushed (protocol 3), and
 `server/speed.py` folds them through the same `SpeedBucket` for `/speed`.
 
-`wrapped.py` holds the numbers behind `ccreport wrapped`: the range, the
+`wrapped.py` has the numbers behind `ccreport wrapped`: the range, the
 streaks, the plan value and the persona. It renders nothing and imports no rich;
 the cards are `ccreport.report_wrapped`.
 
@@ -95,10 +95,10 @@ that cache before it sends and the CLI is not always what runs first.
 
 `pricing.py`, `cache_db.py`, `exchange.py`, `aggregate.py`,
 `project_identity.py` and `usage_api.py` are shared. `update_check.py` is
-spawned by the status line alone. `bin/` holds the wrappers that Claude Code's
+spawned by the status line alone. `bin/` has the wrappers that Claude Code's
 settings.json and a PATH entry point at. Four of them are force-included into
 the wheel at `ccreport/scripts/`, since settings.json names a path and a wheel
-install has no checkout to name; `ccreport scripts` prints where they landed,
+install has no checkout to name; `ccreport scripts` prints where they are,
 and `ccreport.SHIPPED_SCRIPTS` is the other half of that pyproject list.
 
 The status line renders on every frame, which is why it imports nothing outside
@@ -116,17 +116,17 @@ Detailed calculations: `docs/calculation-reference.md`. Read on demand.
 - The usage row is one global singleton; the cost summary is keyed by project. A
   fresh row therefore does not mean a fresh summary, and `_fetch_usage` spawns
   `--costs-only` on the fresh-row path too once this project's summary has aged
-  out — otherwise one project's session starves every other project's. That gate
-  is `cache_db.is_costs_refresh_blocked()`, never `is_fetch_blocked()`: the
-  costs lock skips the API error backoff on purpose
+  out — otherwise one project's session keeps every other project's from
+  refreshing. That gate is `cache_db.is_costs_refresh_blocked()`, never
+  `is_fetch_blocked()`: the costs lock skips the API error backoff on purpose
 - No render derives the `*_project_cost` split itself: that walks every JSONL
   file in the project on the frame Claude Code is waiting on. A summary too old
   for the merge still supplies the split, up to
   `COST_SUMMARY_FALLBACK_MAX_AGE`, and past that the cost windows show the
-  machine-wide total alone until the detached refresh lands. Only the project
-  keys are taken from it — `_fetch_usage` never sees that read, since a hit
+  machine-wide total alone until the detached refresh is written. Only the project
+  keys are taken from it — `_fetch_usage` never receives that read, since a hit
   would suppress the refresh spawn it gates on the fresh one
-- Both refresh spawns carry the window bounds as `--session-reset`/`--week-reset`,
+- Both refresh spawns pass the window bounds as `--session-reset`/`--week-reset`,
   native stdin readings first and the cached row only as fallback; `usage_api.py`
   in turn treats them as the fallback for a response that omitted `resets_at`.
   Without a bound `compute_costs` omits `session_window_cost` instead of zeroing
@@ -139,7 +139,7 @@ Detailed calculations: `docs/calculation-reference.md`. Read on demand.
   countdowns stay live from stdin. The only bookkeeping the fast path keeps is
   cache-stats accumulation, keyed on `total_in` changing; account capture and
   rate-limit snapshots run on slow renders only
-- A second per-session temp file (`.memo`, `_load_memo`/`_save_memo`) holds what
+- A second per-session temp file (`.memo`, `_load_memo`/`_save_memo`) has what
   no later render need re-derive and so has no TTL: the DSP verdict, fixed once
   the session's `claude` was launched, and the `(path, mtime_ns, size)` of the
   config file that the last account capture parsed — the path is in the stamp
@@ -151,7 +151,7 @@ Detailed calculations: `docs/calculation-reference.md`. Read on demand.
   slow render writes while `CCQUOTA_STOP` is set — `rate_limit_snapshots` stores
   a row only when a reading moves, so its newest ts dates the last change and
   cannot date the last observation — and Sonnet and scoped come from the usage
-  row. Each source carries its own budget, `NATIVE_MAX_AGE_S` against a render's
+  row. Each source has its own budget, `NATIVE_MAX_AGE_S` against a render's
   cadence and `API_MAX_AGE_S` against `statusline.USAGE_HEARTBEAT_S`; past it the
   window is unknown and blocks, while a null column on a row inside the budget is
   the plan not having that quota and is not watched. A percent whose reset time
@@ -177,7 +177,7 @@ Detailed calculations: `docs/calculation-reference.md`. Read on demand.
 - A rate-limit sample is pushed like a record: `push.build_samples` resolves the
   account off `account_events` and sends everything newer than a per-server
   watermark (`cache_db.read_push_samples_at`), which `--full` and a policy
-  change clear with the file one. Nothing is redacted — a sample carries a
+  change clear with the file one. Nothing is redacted — a sample has a
   window name, a percentage, a reset time and a model, none of which is a
   project or a session — so a restricted machine sends the rows an open one
   does. The server keys them on (machine, window, ts) and REPLACEs, so a
@@ -203,7 +203,7 @@ Detailed calculations: `docs/calculation-reference.md`. Read on demand.
   the payload does not expose — the two `MIGRATION_CHAIN`s are the versions for
   those. `protocol.py` imports nothing, because `push.py` must stay clear of
   rich and `server/ingest.py` is on the other side of that line. Every ingest
-  request carries it and every response returns it, `/health` included. A client
+  request includes it and every response returns it, `/health` included. A client
   *ahead* of the server is refused with 409 before the machine row is written
   and treats it as terminal the way it treats a 401 — a half-read payload
   answered 200 is the failure this exists to catch, so `post_batch` also refuses
@@ -215,7 +215,7 @@ Detailed calculations: `docs/calculation-reference.md`. Read on demand.
 - `ccreport server pull` and `server sync` bring back what the account's *other*
   machines spent, so the status line's cost windows and `ccreport -A` are the
   account's total rather than this machine's. The transport is the ingest
-  response, not `/v1/report`: that endpoint sits inside the network allowlist
+  response, not `/v1/report`: that endpoint is inside the network allowlist
   and would answer nothing when the laptop is away from home, which is when the
   other machine's spend is most missing. The exclusion is by dedup identity, not
   by machine id — `server/pull.py` drops the asking machine's rows and then any
@@ -253,8 +253,8 @@ Detailed calculations: `docs/calculation-reference.md`. Read on demand.
   reading is the *account's* cumulative spend, so two machines on one account
   report the same dollars rather than halves of them: `limits._instance_extra`
   answers a window from one machine's series alone, whichever has the most
-  readings inside the span. Merging them would let a lagging reading land below
-  a fresher one, and a drop in this series is what `windows.ExtraIndex` reads as
+  readings inside the span. Merging them would let a lagging reading come after
+  a higher one, and a drop in this series is what `windows.ExtraIndex` reads as
   the billing month rolling over
 - A quota belongs to an account, not to a machine, so `server/limits.py` groups
   samples on (account, window, model, reset) and two laptops signed into one
@@ -269,11 +269,11 @@ Detailed calculations: `docs/calculation-reference.md`. Read on demand.
   each cost a week window 83,250 of them to sum three columns. What the page
   *plots* is folded, through `reports.load_bucketed`: `load_grouped`'s columns
   cut again at the axis the charts already sum into, `FLOOR` so a call before
-  the origin cannot land in the first bucket, each group carrying its own
+  the origin cannot be counted in the first bucket, each group with its own
   earliest instant so a caller recomputing the position has nothing to round.
   36,846 records became 269 rows and no drawn number moved. `/limits` is
   registered before the `/{dimension}/{key}` catch-all, and one window's page
-  carries the model and the account in the query string: both can hold a slash
+  has the model and the account in the query string: both can contain a slash
 - The month and year breakdowns and the "Value vs plan" tile both price a span through
   `dashboard._Plans`, which reads the declared timeline once per render. The
   `SLICE_SCOPES` pages have the tile alone and no plan columns: a project's row
@@ -296,20 +296,20 @@ Detailed calculations: `docs/calculation-reference.md`. Read on demand.
   `ccreport.py`. The row builders there are the one place the rollup path and
   the full record path meet, and the server folds records through the same
   functions, so nothing in `aggregate.py` may import rich. `tests/golden/`
-  holds the pre-split rendering of every report — a diff there means the split
+  has the pre-split rendering of every report — a diff there means the split
   changed output
 - A schema change reaches a database that already exists only through
   `migrations.py`: a numbered `Step` appended to `MIGRATION_CHAIN` in
   `cache_db.py` or `server/db.py`, one version above the last. `SCHEMA_VERSION`
   is the chain head and is never hand-edited. The `CREATE ... IF NOT EXISTS`
-  scripts still carry a new table or index, and `Step(N, "name")` with no
+  scripts still create a new table or index, and `Step(N, "name")` with no
   callable is what moves the version that re-runs them — but a column added to a
   table that is already there is skipped by the very `IF NOT EXISTS` that makes
   the script safe to re-run, so it needs a step that does the `ALTER`. An index
   over a column that arrives that way goes in the step too, not the script:
   `connect` runs the script first, and on a database written before the step the
   column is not there yet — `idx_srec_group` is the one, and the script says so
-  where it used to sit. Steps run
+  where it used to be. Steps run
   inside a transaction with the stamp, so one may not `BEGIN`, `COMMIT` or turn
   `foreign_keys` off, and needs no meta flag: its version is the flag. An entry
   that has shipped is never edited — `migrations.run` records each step's source
@@ -317,19 +317,19 @@ Detailed calculations: `docs/calculation-reference.md`. Read on demand.
   meta-flagged repairs in `cache_db._run_migrations` and `_ADDED_COLUMNS` are the
   frozen pre-baseline bootstrap at 11, and nothing renumbers them
 - The server prices every record at ingest with its own `pricing.py` and stores
-  the client's cost, if the log carried one, in a separate column. A model it
+  the client's cost, if the log had one, in a separate column. A model it
   has no price for fails that whole file with a reason in the response — never
   a stored zero, which is a week of money that looks like an idle week. Only
   the `<...>` pseudo-models cost a known zero
 - The server refuses forms sent from other sites. `middleware.OwnFormsOnly` is
   around the whole app, so a new route needs nothing. A route that a program posts
   to checks a token and goes in its `exempt` set in `factory.py`
-- Ingest sits outside the web UI's network allowlist and the UI sits inside it,
+- Ingest is outside the web UI's network allowlist and the UI is inside it,
   wired in `factory.py`: a machine pushes from wherever it is and its token is
   what admits it, while the pages are reachable from home and nowhere else.
   `/static` is behind the gate with the pages it styles, through
   `middleware.NetworkGated` rather than the dependency: `app.mount` takes no
-  `dependencies`, so the check has to sit one layer down in the ASGI app
+  `dependencies`, so the check has to be one layer down in the ASGI app
 - The dashboard is `/`; everything that administers the server is under
   `/settings` — machines, minting and account names, forms and redirects
   included. `/tokens/{hash}/revoke` and `/delete` are the exception: they
@@ -356,7 +356,7 @@ Detailed calculations: `docs/calculation-reference.md`. Read on demand.
   `hide_redacted` is in both view cache keys, or one browser's cookie answers
   another's request. `/limits` and the `/settings/*` lists count them either
   way — a window is priced from `load_spend`, which stops at five columns and
-  carries no project, and hiding a bucket from the page that names its account
+  has no project, and hiding a bucket from the page that names its account
   is how you lose the way back
 - A drag across the dashboard's Daily chart loads `/?from=…&to=…`, both days
   included, and the server folds the whole page for them. `dashboard.chosen_span`
@@ -386,7 +386,7 @@ Detailed calculations: `docs/calculation-reference.md`. Read on demand.
   redacted-spend cookie, or a machine that has not pushed yet is a real one
 - The tiles on `/limits` are the windows that have not reset, whatever the range
   toggle says. `LimitsView.running_at` drops one whose reset has passed since the
-  view was built, because the cache holds a view until a push or midnight. "Last
+  view was built, because the cache keeps a view until a push or midnight. "Last
   change" is not "last seen": a reading is stored only when it moves
 - A month or year *row* is priced for the days the page covers of it, up to
   today, and says "5 of 30 days" where that is not all of them
@@ -416,7 +416,7 @@ Detailed calculations: `docs/calculation-reference.md`. Read on demand.
   machine's calendar day and a machine on another clock keeps records whose
   instant falls outside this server's day. `period_span` counts the axis over
   `date` arithmetic rather than `(end - start).days`, which is one short in a
-  month that changed clocks. A week is keyed on any date it holds and opens on
+  month that changed clocks. A week is keyed on any date in it and opens on
   that date's Monday, so its seven URLs draw one page, and a key the period
   cannot parse is a 404 rather than an empty page that reads as an idle month
 - A detail page draws four charts rather than one with a toggle, and each has
@@ -431,19 +431,19 @@ Detailed calculations: `docs/calculation-reference.md`. Read on demand.
   `dashboard.TRACE_LIMIT`
 - A stylesheet or script is linked through the `asset()` template global, never
   as a bare `/static/…` path. It stamps the URL with the file's mtime, because
-  StaticFiles sends no Cache-Control and a browser is otherwise free to hold
+  StaticFiles sends no Cache-Control and a browser is otherwise free to use
   yesterday's app.css against a page you just changed
 - The client resolves before it sends: the account from `account_events`
   (`accounts.py`, shared with the CLI so a detached push needs no rich) and the
-  project name through this machine's own override rules. The server holds no
-  merge rules and treats the pushed name as final. Each record also carries the
+  project name through this machine's own override rules. The server has no
+  merge rules and treats the pushed name as final. Each record also has the
   machine's UTC offset at that instant, which is what makes `server_records.day`
   the machine's calendar day rather than the server's. A row no event covers is
   left here rather than sent under a placeholder, which grouped on the server as
-  an account of its own holding real spend — `_attribution` is where all three
+  an account of its own with real spend — `_attribution` is where all three
   builders answer that, and `ccreport adopt` is what claims the history. A file
   whose every record is uncovered is not offered at all, since the server
-  replaces what it holds per (machine, path) and an emptied file erases rows it
+  replaces what it has per (machine, path) and an emptied file erases rows it
   may be the only copy of; a file the log covers in part sends that part and
   stamps its watermark, so the rest needs a `--full` push once the claim exists
 - `~/.config/ccreport/push.toml` is the machine's whole push policy — server,
@@ -452,9 +452,9 @@ Detailed calculations: `docs/calculation-reference.md`. Read on demand.
   `ccreport server connect` at mode 0600, one `[server."URL"]` table each.
   There are no environment variables for any of it. The mint page types the
   networks and both project lists into the connect command it prints and stores
-  neither: the server never holds a machine's policy, only the line that sets
+  neither: the server never stores a machine's policy, only the line that sets
   it. A `.restricted` marker
-  sits beside it, one URL per line, and for a server it names it wins: an entry
+  is beside it, one URL per line, and for a server it names it takes precedence: an entry
   that lost its `restricted = true` to an edit or an old backup redacts
   everything rather than reading as open. It is scoped per server because the
   restriction is — one machine pushes redacted to a work server and named to
@@ -465,13 +465,13 @@ Detailed calculations: `docs/calculation-reference.md`. Read on demand.
   typed
 - The marker guards `exclude` the same way, as `exclude <url> <project>` lines
   under the same prose, and `load_config` takes the union of those and the
-  entry's own list. Only a write carrying an `exclude` key narrows them, which
+  entry's own list. Only a write with an `exclude` key narrows them, which
   is `ccreport server unexclude` and a `connect` that names the flag — a
   `connect` about the networks says nothing about which projects are hidden and
-  must not drop one. A marker holding exclusion lines and no bare URL claims no
+  must not drop one. A marker with exclusion lines and no bare URL claims no
   restriction: nothing predating the per-server scope could have written one,
   so unlike a file with no lines at all it is a marker that names what it
-  claims. The name runs to the end of the line, so one holding a space survives
+  claims. The name runs to the end of the line, so one with a space survives
 - A restricted machine sends every record's counts and strips the identity of
   any project outside `allow`: project, session, cwd and repo all become null.
   `exclude` is the other direction and needs no restriction: the projects it
@@ -479,19 +479,19 @@ Detailed calculations: `docs/calculation-reference.md`. Read on demand.
   name every project but the two it cannot show. The two lists compose rather
   than order each other — a project in both is stripped, or `exclude` would
   mean nothing on the server it is most needed on — and an excluded project
-  lands in the same per-account bucket a restricted one does.
+  goes into the same per-account bucket a restricted one does.
   A pseudonym per project would have drawn a row each, and the count of private
   projects with a price on each is the shape of the work. `reports.project_display`
   folds every null project into one bucket per account instead —
   `<alias>-aggregated`, or `<account label>/aggregated` where nothing is named,
-  or `<uuid>/aggregated` where the record carried no label. The alias replaces
+  or `<uuid>/aggregated` where the record had no label. The alias replaces
   the whole account segment, slash included. `push.pseudonym` and
   `pseudo_session` are kept with no caller, as is `salt`, so re-introducing a
   grouping key needs no config migration
 - Changing `restricted`, `allow`, `exclude`, the local merge rules or
   `push.REDACTION_SHAPE` moves `policy_hash`, which clears the watermark *and*
   sets `replace` on every file — the server's skip is keyed on (mtime_ns, size),
-  and the logs that carried the old names are closed and will never change
+  and the logs that had the old names are closed and will never change
   again. REDACTION_SHAPE is what a change to `redact` has to move: the salt no
   longer varies with the redaction, so nothing else in that material would.
   How wide the re-push is, is `push.repush_scope`. A digest cannot say which of
@@ -516,7 +516,7 @@ Detailed calculations: `docs/calculation-reference.md`. Read on demand.
 - A wide re-push is many requests, which is why `push_state` moves after each
   batch rather than after the loop and the new policy is stored before the
   first one goes out. The clear and the `replace` stamping are separate for
-  that reason: `read_push_replacing` carries the stamp across a run that died
+  that reason: `read_push_replacing` keeps the stamp after a run that died
   partway, where clearing again would throw away the batches the server already
   stored, and dropping the stamp would offer the rest as an ordinary push that
   the server's (mtime_ns, size) skip then ignores
@@ -535,12 +535,12 @@ Detailed calculations: `docs/calculation-reference.md`. Read on demand.
   empty label, which every reader would draw as a machine with no name
 - What it calls a project is `project_aliases`, keyed on (machine_id, project)
   and typed on the /settings/projects page: two machines that checked one repo
-  out under different names are one row once both pairs carry the same alias,
+  out under different names are one row once both pairs have the same alias,
   and a name is only unique within the machine that pushed it, so the key
   cannot be the name alone. `reports.project_display` reads it,
   `db.projects_with_alias` widens the project clause in `_clauses` *and* in
   `_dedup_clause`, and `content_stamp` reads both its count and its max. The
-  pair rides in form fields rather than the path — a project name carries
+  pair is sent in form fields rather than the path — a project name contains
   slashes. A NULL project has no row here: it is a restricted machine's
   redacted bucket, named off the account
 - Revoking a token stamps `revoked_at`; deleting it removes the row. Both stop
@@ -558,7 +558,7 @@ Detailed calculations: `docs/calculation-reference.md`. Read on demand.
   stamps the attempt
 - `push.run_once` calls `scan.refresh_cache()` once a server has cleared every
   gate — after the interval, the terminal state and the network check, so a run
-  that sends nothing parses nothing. It sends what `ccreport_files` holds and
+  that sends nothing parses nothing. It sends what `ccreport_files` has and
   only a parse writes that table, so without this a machine whose reports
   nobody opens offered the corpus as it stood when someone last typed
   `ccreport` while every attempt stamped a success
@@ -566,9 +566,9 @@ Detailed calculations: `docs/calculation-reference.md`. Read on demand.
   response and never from having sent it, so a rejected file is retried. The
   status line spawns `ccreport.push` but never imports it: its gate is one meta
   key, `push_next_at`, that the child writes on every outcome. How far the
-  interval widens after a failure and which servers are due live in `push.py`,
+  interval widens after a failure and which servers are due are in `push.py`,
   and a 401 is terminal — a revoked token stops the machine rather than
-  knocking every interval. The widening is `push.attempt_interval()` alone:
+  retrying every interval. The widening is `push.attempt_interval()` alone:
   `due()` and `next_attempt_at()` both call it, so a per-server
   `interval_minutes` doubles from its own base and `MAX_INTERVAL_S` never
   shortens a base set above it
@@ -578,45 +578,46 @@ Detailed calculations: `docs/calculation-reference.md`. Read on demand.
   and a failed attempt renders as itself with the `reason` stored beside it —
   a count of failures cannot tell connection-refused from a 500
 - The dashboard folds grouped rows, never records: `reports.load_grouped` asks
-  SQL for one row per (machine, account, project, model, day) and hands back a
-  `UsageRecord` per group carrying its summed tokens, its summed cost and its
+  SQL for one row per (machine, account, project, model, day) and returns a
+  `UsageRecord` per group with its summed tokens, its summed cost and its
   call count in `count` — the rollup trick the CLI plays, through the same
   `aggregate.py`. Half a million calls reach Python as a few thousand groups.
   The dedup repeats every filter but the date bounds: which copy of a synced
   call survives depends on the set being deduped, and no ts bound can split a
-  pair. `dashboard.cached_build` then holds one view per range toggle against
+  pair. `dashboard.cached_build` then keeps one view per range toggle against
   `db.content_stamp` and the render's local date, so a page is rebuilt when a
   push moved the records or the day rolled over, and not per request
 - Anything that sums or counts `server_records` goes through
-  `reports._dedup_clause`, and lives in `reports.py` for that reason —
+  `reports._dedup_clause`, and is in `reports.py` for that reason —
   `account_overview` and `project_overview` are there rather than in `db.py`,
-  which holds no total of its own. Two machines that share session logs push
+  which has no total of its own. Two machines that share session logs push
   the same call twice, and so does one machine whose synced home directory
   wrote a call to two logs, so a raw `SUM` is not a smaller answer than the
   deduped one but a different number: /settings/accounts drew 2.2x the
   dashboard and /settings/projects 2.16x the project page until each was moved.
   The dedup's trade comes with it — the lowest id per (account, dedup key)
-  wins, so a call two machines pushed lands on whichever copy won and the other
-  machine's row loses it. The one count left raw is `db.machine_overview`'s,
+  is kept, so a call two machines pushed counts for the machine whose copy was
+  kept and not for the other. The one count left raw is `db.machine_overview`'s,
   which is what a machine pushed and what deleting it takes away — the column
   says `Pushed`
 - Which copy that is, is `server_records.dup`, decided when the row is written
   rather than per query: 1 on every row that is not the lowest id within its
-  (account_uuid, dk), 0 on the winner and on every row the log gave no key.
+  (account_uuid, dk), 0 on the lowest id and on every row the log gave no key.
   Half the table is dup=1, and rediscovering which half cost a materialized
   384,063-row subquery on every request — the flag took the dashboard fold from
   1.69s to 0.20s and /settings/accounts from 2.16s to 0.23s. `db.py` is the only
   writer: `_reconcile_dup` over the keys one file touched, `reconcile_all_dup`
   where the keys are too many to name, which is the migration and a machine
-  deletion. Both directions matter — an inserted copy loses because SQLite hands
-  out ids above every surviving one, and a deleted winner promotes whichever
-  copy is next, which is why `replace_file_records` reads the file's keys before
-  it deletes them. `_dedup_clause` reads the flag wherever the filters cannot
-  move the answer, which `reports._narrows_dedup` decides: account and the date
-  bounds cannot, project and machine can, and there the subquery still runs. The
-  invariant the two forms share is a test, because nothing at runtime rechecks it
+  deletion. Both directions matter — an inserted copy is a duplicate because
+  SQLite hands out ids above every surviving one, and deleting the kept copy
+  promotes whichever copy is next, which is why `replace_file_records` reads the
+  file's keys before it deletes them. `_dedup_clause` reads the flag wherever
+  the filters cannot move the answer, which `reports._narrows_dedup` decides:
+  account and the date bounds cannot, project and machine can, and there the
+  subquery still runs. The invariant the two forms share is a test, because
+  nothing at runtime rechecks it
 - The server's SQLite is opened with `db.MMAP_SIZE` and SQLite's own 2 MB page
-  cache. The map is where a report's index reads land and is shared across
+  cache. The map is what a report's index reads use and is shared across
   worker threads, where a page cache is a copy per connection: 64 MB of cache on
   top of the map bought 0.08s on a host with 5 GB of memory. `ANALYZE` is
   refused, not merely absent — with statistics the planner drops the covering
@@ -635,21 +636,21 @@ Detailed calculations: `docs/calculation-reference.md`. Read on demand.
   in ccreport.toml) and `server/config.enabled_sources()` on the server
   (`CCREPORT_SERVER_SOURCES`); Claude is always in both. A tool switched off is
   hidden, never deleted: `scan.discover_jsonl_files` stops looking for it, so
-  its cached rows sit on the orphan path, `load_all_records` filters them out,
+  its cached rows take the orphan path, `load_all_records` filters them out,
   `push.changed_files` stops offering its files, ingest answers them `skipped`
   (a `rejected` file is resent forever) and `reports._clauses`/`_dedup_clause`
   leave stored rows out of every page. A new reader of either table goes
   through those, or it draws what the switch hid
 - `exchange.py` keeps the Norges Bank walk-back and the negative cache; where
-  the rows land is swappable through `use_rate_store`, which is how the server
+  the rows are written is swappable through `use_rate_store`, which is how the server
   converts against its own `exchange_rates` table instead of a client cache
-- All pricing data lives in `pricing.py` — update only this file when prices
+- All pricing data is in `pricing.py` — update only this file when prices
   change. Source: the LiteLLM pricing database; update `LAST_CHECKED` after
   verifying
 - Subscriptions are priced there too, in `PLAN_PRICES`: monthly list prices, tax
   excluded, in periods like `PRICING_HISTORY`'s so a price rise is a new period
   rather than an edit to a shipped one. Two maps per period, because a seat and
-  a plan are priced by different fields — a team seat carries a rate-limit tier
+  a plan are priced by different fields — a team seat has a rate-limit tier
   as readily as a personal plan does, and `default_claude_max_5x` on a seat is a
   $100 seat rather than a $100 personal plan. `tier_set_price` checks `seats`
   first for that reason. A tier no period names has no price, which is not a
@@ -660,14 +661,14 @@ Detailed calculations: `docs/calculation-reference.md`. Read on demand.
   change and `pricing.prorated_plan_cost` weights each stretch's monthly rate by
   its share of the calendar month it falls in — never by its share of the
   caller's span, which would charge a week a full month and half a year one. The split is two functions because neither module may
-  gain the other's imports — `tier_timeline` holds nothing but the stdlib, and
-  the prices belong in `pricing.py`. A stretch carries all three tier fields
+  gain the other's imports — `tier_timeline` imports nothing but the stdlib, and
+  the prices belong in `pricing.py`. A stretch has all three tier fields
   rather than the resolved one: the field that prices a stretch is not the field
   that groups it
 - A record's `costUSD` is its cost wherever this machine prices it — the JSONL
   parse (`pricing._line_cost`), a cached record (`pricing._rec_cost`) and the
   reports (`aggregate.UsageRecord.cost`) — and `calc_cost` answers only where
-  the log carried none. One reader pricing from tokens while another kept the
+  the log had none. One reader pricing from tokens while another kept the
   logged figure put a 24h window above `all_time` on the same corpus, so a new
   read path picks neither on its own
 - Cost windows come from `pricing.ROLLING_WINDOWS` (name, span, label). Adding
@@ -697,7 +698,7 @@ Detailed calculations: `docs/calculation-reference.md`. Read on demand.
   recomputes a frozen sum
 - `ccreport archive` folds the purged half of `ccreport_records` into
   `ccreport_archive` at day grain and deletes the rows. That table is a store,
-  not a cache: nothing rebuilds it, and it carries the identity raw —
+  not a cache: nothing rebuilds it, and it has the identity raw —
   `project`, `cwd`, `repo`, `dir_prefix` — plus `min_ts`, so `ccreport merge`
   and `ccreport adopt` still re-attribute an archived day. A file is only ever
   folded whole, only when its JSONL is gone from disk, only behind a cutoff that
@@ -709,9 +710,9 @@ Detailed calculations: `docs/calculation-reference.md`. Read on demand.
   reads the archive instead: `_load_full` adds it as synthetic records outside
   the dedup, `pricing._build_orphan_alltime` adds its costs,
   `load_ccreport_file_identities` returns its directory, `_ccr_totals` counts
-  its calls so the sanity guard stays quiet, and `push.changed_files` skips the
+  its calls so the sanity check does not fire, and `push.changed_files` skips the
   file outright — the server keys a file on (machine, path) and replaces what it
-  holds, so offering an emptied one would erase history it is the only copy of.
+  has, so offering an emptied one would erase history it is the only copy of.
   `ccreport server push --full` therefore stops being a way to rebuild a server
   from this machine
 - The week bucket alone is also split by model family (`week_model_costs`), for
@@ -719,7 +720,7 @@ Detailed calculations: `docs/calculation-reference.md`. Read on demand.
   the record's model ID when accumulating, the quota's display name when
   rendering — so neither side may match a family inline. It also decides whether
   that segment shows at all: under `SCOPED_MODE=current`, `_scoped_model_in_use`
-  matches the quota's family against the families the session's own log carries
+  matches the quota's family against the families the session's own log has
   (`compute_session_usage`), because a Task subagent spends on the model its
   definition names and stdin only ever reports the selected one. It is cached per file in
   `file_costs.week_model_json`, and an entry whose stored shape gains or loses a
@@ -727,7 +728,7 @@ Detailed calculations: `docs/calculation-reference.md`. Read on demand.
   bumped: mtime and size still match, so nothing else re-scans it and what it
   stored totals as it stands
 - Read-time dedup goes through `pricing.dedup_identity()`. It falls back to
-  record content when the log carried no `message.id` or `requestId`; only the
+  record content when the log had no `message.id` or `requestId`; only the
   log's own key is persisted
 - Which account a record billed to comes from the `account_events` change log,
   not the JSONL — a session log names no account. Slow-path renders append an
@@ -748,11 +749,11 @@ Detailed calculations: `docs/calculation-reference.md`. Read on demand.
   is the only delete besides the adoption's
 - A tier is a state, not an event: `accounts._carried_tiers` carries an
   account's last reading forward across an event that recorded none, and never
-  across a login. An empty tier column is silence — the columns arrived after
-  the log did, Claude Code refreshes the blob they come from only on /login,
-  and a declared plan change records no reading at all — so letting one clear
-  the tier would end every declared stretch at the next render that caught
-  nothing
+  across a login. An empty tier column means no reading was recorded — the
+  columns arrived after the log did, Claude Code refreshes the blob they come
+  from only on /login, and a declared plan change records no reading at all — so
+  letting one clear the tier would end every declared stretch at the next render
+  that read no tier
 - `tier_timeline.py` is the declared plan history: the TOML `[[tier]]` format,
   `parse`/`render`, and the bisect that answers a moment with a tier. Both ends
   read it — `ccreport tiers <file>` writes `account_events` rows from it, the
@@ -761,36 +762,36 @@ Detailed calculations: `docs/calculation-reference.md`. Read on demand.
   `protocol.py`. Nothing validates a tier string against a list: the names come
   from Anthropic, and a backfill that refused an unrecognized one would fail on
   the plan it was written to record
-- The server's tier is declared, never pushed. A record carries none, and a
+- The server's tier is declared, never pushed. A record has none, and a
   client that learned to send one could only stamp the files it still has —
   `push.changed_files` offers a file whose (mtime_ns, size) moved and skips
   archived ones outright, so a corpus whose older logs have rotated away would
   keep NULL whatever `--full` does. `account_tiers` is read once per report and
-  handed to the row builders, the way `account_aliases` is, and
+  passed to the row builders, the way `account_aliases` is, and
   `db.content_stamp` reads its count and max because typing one in has no push
   behind it. `set_account_tiers` replaces one account's rows wholesale: the
   timeline is a document, and merging a paste into what was there would leave a
   change the person deleted still standing
-- The timeline travels back the other way on the pull, as `pull.tiers` beside
+- The timeline is returned on the pull, as `pull.tiers` beside
   the cost rows, scoped to the one account the pull asked about. The server
-  wins: `push.store_tiers` replaces that account's backfilled rows with what
+  takes precedence: `push.store_tiers` replaces that account's backfilled rows with what
   came back, so a `ccreport tiers` run against an account the server declares
   is undone by the next pull, and `ccreport tiers` says so where a server is
   configured. An empty section writes nothing rather than clearing what is
   here — a server nobody typed a timeline into must not delete the declaration
   on the one machine whose person did. `cache_db.replace_backfilled_account`
   inserts OR IGNORE: `account_events.ts` is the whole primary key, so an entry
-  landing on a capture's own instant would take the only record that anyone was
+  at a capture's own instant would take the only record that anyone was
   signed in at that moment, and it is dropped instead. Identity is copied from
-  this machine's capture log, never from the wire — the server holds a uuid and
+  this machine's capture log, never from the wire — the server has a uuid and
   a plan change, which says nothing about who the account is
-- How full each rate-limit window got over time lives in `rate_limit_snapshots`,
+- How full each rate-limit window got over time is in `rate_limit_snapshots`,
   appended by slow-path renders from the live percentages, so an unobserved
   window leaves no history. `ccreport limits` is the reader: it groups by
   `(window, model, resets_at)` and prices each instance's rise against the
   records covering its fill span. `docs/calculation-reference.md` section 9.7
-  has the write gate, the account attribution and the two defects stored history
-  carries
+  has the write gate, the account attribution and the two defects in stored
+  history
 - NOK conversion uses Norges Bank daily spot rates via `exchange.py`, cached in
   the `exchange_rates` table. Each record's USD cost is converted at its own
   Oslo-date rate, walking back up to 10 days for weekends and holidays. An
@@ -828,6 +829,30 @@ wrapping is hand-chosen: aligned SQL, rich column definitions and the status
 line's env-var table all read as tables and `ruff format` rewraps them into
 prose. Do not add `ruff format` to a recipe.
 
+## Writing prose
+
+This covers output strings, `--help` text, log and error messages, page hints,
+docs, comments and docstrings. Test each verb whose subject is a system,
+component, file, table, request, record or number: picture the subject
+physically doing it. If it cannot, write the verb that names what happens.
+
+- Write is / are / has / contains, not holds, carries, sits, serves as,
+  represents, maintains, features.
+- Write arrives / is written / is stored (not lands), is in (not sits in, lives
+  in), appears / is reported (not surfaces), is passed to (not feeds), reads /
+  receives (not sees), is used / takes precedence (not wins, beats), stops (not
+  dies). In place of silently or quietly, say what is or is not logged, printed
+  or returned. Name the reason or the affected data in place of load-bearing,
+  blast radius, seam, gated, dead.
+- Term order: the field's accepted term first (SQLite, HTTP, token pricing,
+  packaging), then Claude Code's, Anthropic's or another vendor's documented
+  term for behaviour only that vendor has, and a word of our own only where
+  neither exists. Technical terms stay: a process holds a lock, a client reaches
+  a host, a reading is carried forward.
+- One term for each thing and one verb for each action, repeated exactly.
+- Leave the source of a migration step as it is, its docstring included:
+  `migrations.run` hashes it and refuses to start where the hash changed.
+
 ## Development
 
 `uv` owns the environment: `uv add <pkg>`, `uv add --group dev <pkg>`,
@@ -854,9 +879,3 @@ Ask before `git push` in any form, `git reset --hard`, `git rebase`,
 `git clean` or deleting a branch. They publish or rewrite commits, or discard
 uncommitted work that no reflog can return.
 
-## Literal verbs
-
-In text a user or an agent reads (output, `--help`, log and error messages,
-documents), name what happens with a literal verb. Write "has", "contains",
-"is in", "writes" or "stops", not "holds", "carries", "lives in", "lands" or
-"dies". Technical terms stay: a process holds a lock, a client reaches a host.

@@ -34,7 +34,7 @@ CONFIGURED_BY_ENV = (
     "CLAUDE_STATUSLINE_PUSH",
     "CLAUDE_STATUSLINE_USAGE_JSON",
 )
-"""Every variable the code reads for configuration, as `just lint-all` sees them.
+"""Every variable the code reads for configuration, as `just lint-all` reads them.
 
 TZ, TMPDIR, COLUMNS and XDG_CONFIG_HOME are read too and stay: Rich reads
 COLUMNS when the module-level console is built at import, before any fixture
@@ -65,9 +65,9 @@ def isolate_cache_db(tmp_path, monkeypatch, isolate_environment):
     singleton connection on demand, several levels below what a test thinks
     it stubbed. Without this, a test that forgets to redirect DB_PATH runs
     schema work and data migrations against the user's real usage history —
-    which holds orphaned records no re-parse can rebuild. Tests that need a
+    which has orphaned records no re-parse can rebuild. Tests that need a
     DB of their own still redirect DB_PATH themselves; being autouse, this
-    fixture is set up first, so theirs wins.
+    fixture is set up first, so theirs is used.
     """
     from ccreport import cache_db, project_identity
 
@@ -93,7 +93,7 @@ def block_network():
 
     exchange.RateFetch runs its request on a daemon thread, so a prefetch
     started by one test can call urlopen after that test's monkeypatch has been
-    undone — and land its rows in whichever database the next test installed.
+    undone — and write its rows to whichever database the next test installed.
     A session-scoped swap is what a function-scoped one cannot be: still in
     place between tests. Every per-test patch layers on top and is restored to
     this, not to the real function.

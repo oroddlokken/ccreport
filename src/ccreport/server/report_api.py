@@ -22,7 +22,7 @@ def _parsed(value: str | None, field: str) -> datetime | None:
     """A YYYY-MM-DD or YYYYMMDD bound as local midnight, or None.
 
     Raises:
-        HTTPException: the date does not parse. 400 rather than a silent
+        HTTPException: the date does not parse. 400 rather than an unreported
             ignore: a report over the wrong range looks exactly like a report.
     """
     if not value:

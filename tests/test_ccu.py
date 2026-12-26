@@ -1,4 +1,4 @@
-"""The usage dashboard: what it prints, for a usage row it is handed.
+"""The usage dashboard: what it prints, for a usage row it is given.
 
 The fetch is stubbed at fetch_usage in every test here. What is under test is
 the rendering, which the zsh version had no way to cover — it drew the bars

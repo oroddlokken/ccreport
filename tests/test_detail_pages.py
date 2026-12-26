@@ -79,7 +79,7 @@ def _charts(body: str) -> list[dict]:
     payload = re.search(
         r'<script id="chart-data" type="application/json">(.*?)</script>', body, re.DOTALL,
     )
-    assert payload, "the page carries no chart payload"
+    assert payload, "the page has no chart payload"
     return json.loads(payload[1])
 
 
@@ -176,7 +176,7 @@ class TestScoping:
         assert _total(week) < _total(month)
 
     def test_a_scoped_build_does_not_enter_the_shared_cache(self, app):
-        """That cache is keyed on (database, range) and holds the whole server."""
+        """That cache is keyed on (database, range) and is for the whole server."""
         client = TestClient(app)
         first = dashboard.cached_build(app.state.db, 30)
         client.get("/project/infrastructure")
@@ -222,7 +222,7 @@ def _facts(body: str) -> dict[str, list[str]]:
 
 def _total(body: str) -> float:
     figure = re.search(r'<div class="figure"[^>]*>\$([\d,.]+)</div>', body)
-    assert figure, "the page carries no headline figure"
+    assert figure, "the page has no headline figure"
     return float(figure[1].replace(",", ""))
 
 

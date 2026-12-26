@@ -1,8 +1,8 @@
 """Read Claude Code and Codex JSONL session logs into the shared report cache.
 
 Separate from ccreport.py because the detached push client sends what these
-tables hold and imports no rich, as accounts.py is separate for the same
-reason. What a name derives from lives here now, so `_script_hash` covers this
+tables have and imports no rich, as accounts.py is separate for the same
+reason. What a name derives from is here now, so `_script_hash` covers this
 file rather than every report renderer beside it.
 """
 
@@ -90,9 +90,9 @@ def _resolve_remote(cwd: str) -> str | None:
 
 
 def _linked_checkout(cwd: str) -> str | None:
-    """The main checkout of the linked git worktree *cwd* sits in, or None.
+    """The main checkout of the linked git worktree *cwd* is in, or None.
 
-    Asked of git rather than read off the path, so it holds wherever the
+    Asked of git rather than read off the path, so it works wherever the
     worktree was made — a sibling ~/dev/<repo>-<branch> as much as one under
     <repo>/.worktrees/. A deleted worktree has no answer, and its name alone
     is not evidence of whose it was. Only consulted when the cwd has no remote
@@ -141,7 +141,7 @@ def project_for_cwd(cwd: str) -> tuple[str, str | None]:
     The one derivation every reader of a session log goes through — Claude
     Code's, Codex's and OpenCode's. A scratchpad cwd is first read back to the
     directory it was made for. Then the git remote names the project, looked
-    up at the cwd and, failing that, at the checkout a worktree hangs off;
+    up at the cwd and, failing that, at the checkout a worktree belongs to;
     without a remote, apply the checkout's usual path rule.
     """
     real = project_identity.scratchpad_origin(cwd, _known_cwd_index) or cwd
@@ -301,7 +301,7 @@ def discover_jsonl_files() -> list[Path]:
     """Discover physical logs and current virtual OpenCode session snapshots.
 
     A tool switched off in `sources` is not looked for at all. Its cached rows
-    then sit on the orphan path, as a purged log's do, which keeps them through
+    then take the orphan path, as a purged log's do, which keeps them through
     an invalidation for the day the tool is switched back on.
     """
     from ccreport import opencode_scan
@@ -337,7 +337,7 @@ def _resolve_from_filesystem(dir_name: str) -> str | None:
     """Reconstruct a real project name from a dash-encoded directory name.
 
     Claude Code encodes both '/' and '-' as '-' in projects-dir names, so a
-    project at /Users/ove/git/project-name-v2 lands as
+    project at /Users/ove/git/project-name-v2 becomes
     -Users-ove-git-project-name-v2 — ambiguous without context. Try every
     possible split point and pick the one whose reconstructed path exists
     on disk; prefer the longest tail (most dashes preserved in the name).
@@ -394,7 +394,7 @@ class ParsedLog(NamedTuple):
 
 
 def _epoch(rec: dict) -> float | None:
-    """A log line's timestamp as an epoch second, None if it carries none."""
+    """A log line's timestamp as an epoch second, None if it has none."""
     raw = rec.get("timestamp")
     if not raw:
         return None
@@ -415,14 +415,14 @@ def parse_jsonl_file(path: Path) -> list[UsageRecord]:
 def parse_jsonl(path: Path, *, resolve: project_identity.CwdResolver | None = None) -> ParsedLog:
     """Parse a single JSONL file into its usage records and its turn durations.
 
-    Each record carries its request's span (speed.RequestClock): the user line
+    Each record has its request's span (speed.RequestClock): the user line
     before the reply's first block to the reply's last block. Every line of a
     reply is stamped with the same pair once the file is read, because which
     line of it survives the read-time dedup is not decided here.
 
     A read error propagates rather than yielding the lines read so far: the
     caller writes whatever comes back over the file's complete cache entry,
-    so a truncated return is silent, permanent data loss.
+    so a truncated return is permanent data loss with no error.
     """
     records = []
     turns: list[Turn] = []
@@ -469,7 +469,7 @@ def parse_jsonl(path: Path, *, resolve: project_identity.CwdResolver | None = No
             msg, usage, message_id, _request_id, dedup_key, ts = fields
 
             # `or` rather than a get() default: a key present with JSON null
-            # returns None, which lands in a NOT NULL column and takes down the
+            # returns None, which goes into a NOT NULL column and fails the
             # whole file's insert on every run until the JSONL changes.
             tokens = TokenCounts(
                 input=usage.get("input_tokens") or 0,
@@ -605,7 +605,7 @@ def _refresh_changed_files(
 ) -> tuple[dict[str, list[UsageRecord]], set[str]]:
     """Re-parse and cache every file whose (mtime_ns, size) left the cache.
 
-    Returns what each re-parsed file now holds, plus the paths that could not
+    Returns what each re-parsed file now has, plus the paths that could not
     be read at all — a caller must drop those rather than fall back to their
     cached records, which is what makes an unreadable file under-report for one
     run instead of reporting a mix of two parses.

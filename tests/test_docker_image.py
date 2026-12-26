@@ -16,7 +16,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 def _bracket_list(line: str) -> list[str]:
-    """The JSON array a CMD or command line carries, in exec form."""
+    """The JSON array in a CMD or command line, in exec form."""
     match = re.search(r"\[.*\]", line)
     assert match, f"no exec-form list in {line!r}"
     return json.loads(match.group(0))
