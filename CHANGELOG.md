@@ -20,6 +20,7 @@
 
 ### Changed
 
+- **`ccreport server push` and `sync` print one short line for each reason records were not sent**, such as `171 Vibe records not sent: unknown model`, and one line for all import warnings. `ccreport server status` explains each reason and how to fix it.
 - **Vibe import notes print only with `--debug`.** Normal reports omit them; other tools' import notes and unrelated Python warnings are unchanged.
 - **`ccreport wrapped -A` ranks Top models across all your machines**, and the other `-A` reports name the models that the other machines used. Update the server first, then the machines: an updated machine stops pushing to a server that is not updated, and its first pull afterwards fetches the models.
 - **`ccreport model -A` includes your other machines**, and its total matches the other `-A` reports. With `--json`, each entry has `pulled` and its number of `calls`.

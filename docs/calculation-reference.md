@@ -1858,8 +1858,8 @@ has `turns`, one entry per `ccreport_turns` row with uuid, ts, model,
 duration and the account the change log resolves at that instant. A turn sends
 no session id and no project, so `redact()` has nothing to strip. A turn that no
 account event covers withholds its whole file, like an uncovered record; the
-push result counts these as `unattributed_turns` and the CLI prints the adoption
-hint instead of reporting a silent no-op.
+push result counts these as `unattributed_turns`, the push output has a line with the count,
+and `ccreport server status` prints the adoption hint.
 
 On the server, migration 11 appends `req_start` and `req_end` to
 `server_records` after `dup`, and the script adds `server_turns`.
@@ -2383,7 +2383,8 @@ are counted in `PushResult.unattributed` and `unattributed_vibe`. Account-covere
 records without a usable key stay local too, counted separately in
 `unkeyed_vibe`; they are not sent with `dk=None`, which would count every copy.
 Turns without an account are counted as `unattributed_turns`. The push output
-names the missing setting and prints an adoption hint for uncovered turns.
+has one line for each reason, and `ccreport server status` names the missing
+setting or the command that fixes it.
 After changing the account declaration, `ccreport server push --full` offers
 files whose watermark already moved. A file with any record missing an account
 or usable key, or any turn missing an account, is withheld whole, so setting a

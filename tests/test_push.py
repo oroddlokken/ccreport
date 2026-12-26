@@ -409,66 +409,58 @@ class TestPushOutput:
         monkeypatch.setattr(push_mod, "run_once", lambda **kwargs: [result])
         cli.cmd_push(SimpleNamespace(server=None, config=None, full=False))
 
-    def test_records_left_here_are_named_with_the_command_that_claims_them(
-        self, monkeypatch, capsys,
+    @pytest.mark.parametrize(("counts", "line", "hint"), [
+        ({"unattributed": 7}, "7 records not sent: no known account", "ccreport adopt"),
+        ({"unattributed": 7, "unattributed_vibe": 7},
+         "7 Vibe records not sent: no known account", "vibe_account_uuid"),
+        ({"unattributed_turns": 1}, "1 turn not sent: no known account", "ccreport adopt"),
+        ({"unkeyed_vibe": 3}, "3 Vibe records not sent: no usable dedup key",
+         "same non-empty secret"),
+        ({"unpriced_vibe": 3, "unpriced_vibe_models": ("unknown",)},
+         "3 Vibe records not sent: unknown model", "no zero cost was stored"),
+        ({"unpriced_vibe": 3, "unpriced_vibe_models": ("a", "unknown")},
+         "3 Vibe records not sent: no verified price for 'a', 'unknown'",
+         "Add verified pricing"),
+    ])
+    def test_each_withheld_reason_is_one_line_and_status_explains_it(
+        self, monkeypatch, capsys, counts, line, hint,
     ):
-        self._run(monkeypatch, push.PushResult(
-            server="https://ccr.example.net", accepted=["/p/a.jsonl"], records=4,
-            unattributed=7,
-        ))
-        out = capsys.readouterr().out
-        assert "7 records without a known account" in out
-        assert "Other tools need a known account identity" in out
-        assert "ccreport adopt" in out
+        from ccreport import ccreport as cli
 
-    def test_turns_left_here_name_the_claim_and_the_pending_file(
-        self, monkeypatch, capsys,
-    ):
-        self._run(monkeypatch, push.PushResult(
-            server="https://ccr.example.net", unattributed_turns=2,
-        ))
+        result = push.PushResult(server="https://ccr.example.net", **counts)
+        self._run(monkeypatch, result)
         out = capsys.readouterr().out
-        assert "2 turns without a known account" in out
-        assert "whole files stay pending" in out
-        assert "ccreport adopt" in out
+        assert out.splitlines()[1:] == [f"  {line}"]
+        (left,) = cli._withheld(result)
+        assert hint in left.help
 
-    def test_unidentified_vibe_records_name_their_declaration(self, monkeypatch, capsys):
+    def test_older_claude_and_vibe_records_are_counted_apart(self, monkeypatch, capsys):
         self._run(monkeypatch, push.PushResult(
-            server="https://ccr.example.net", accepted=["/p/a.jsonl"], records=4,
-            unattributed=7, unattributed_vibe=7,
+            server="https://ccr.example.net", unattributed=7, unattributed_vibe=5,
         ))
-        out = capsys.readouterr().out
-        assert "7 of those are Mistral Vibe records" in out
-        assert "vibe_account_uuid" in out
-        assert "ccreport.toml" in out
+        assert capsys.readouterr().out.splitlines()[1:] == [
+            "  2 records not sent: no known account",
+            "  5 Vibe records not sent: no known account",
+        ]
 
-    def test_vibe_records_without_a_dedup_key_name_the_shared_setting(
-        self, monkeypatch, capsys,
-    ):
-        self._run(monkeypatch, push.PushResult(
-            server="https://ccr.example.net", accepted=["/p/a.jsonl"], records=4,
-            unkeyed_vibe=3,
-        ))
-        out = capsys.readouterr().out
-        assert "3 Mistral Vibe records with a known account" in out
-        assert "vibe_dedup_key" in out
-        assert "same non-empty secret" in out
-        assert "ccreport server push again" in out
-        assert "whole file stays pending" in out
-        assert "without a known account" not in out
+    def test_import_warnings_are_one_line(self, monkeypatch, capsys, recwarn):
+        import warnings
+        from types import SimpleNamespace
 
-    def test_unpriced_vibe_records_name_the_models_and_the_pending_files(
-        self, monkeypatch, capsys,
-    ):
-        self._run(monkeypatch, push.PushResult(
-            server="https://ccr.example.net", accepted=["/p/a.jsonl"], records=4,
-            unpriced_vibe=3, unpriced_vibe_models=("unknown",),
-        ))
-        out = capsys.readouterr().out
-        assert "3 Mistral Vibe records have no verified price for 'unknown'" in out
-        assert "whole files stay pending" in out
-        assert "ccreport server push" in out
-        assert "No zero cost was stored" in out
+        from ccreport import ccreport as cli
+        from ccreport import sources
+
+        def run_once(**kwargs):
+            for name in ("a", "b"):
+                warnings.warn(sources.SourceImportWarning(name, "vibe", "Some calls."),
+                              stacklevel=1)
+            return [push.PushResult(server="https://ccr.example.net")]
+
+        monkeypatch.setattr(push, "configured", lambda config=None: True)
+        monkeypatch.setattr(push, "run_once", run_once)
+        cli.cmd_push(SimpleNamespace(server=None, config=None, full=False))
+        assert capsys.readouterr().err == "2 import warnings: Mistral Vibe: Some calls.\n"
+        assert not recwarn.list
 
     def test_a_fully_attributed_run_says_nothing_about_it(self, monkeypatch, capsys):
         """A zero on every push would read as a broken feature."""

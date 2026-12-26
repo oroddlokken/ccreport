@@ -257,6 +257,17 @@ def test_vibe_withholding_reports_account_then_key_then_price():
     assert built.unpriced_vibe_models == ("unknown",)
 
 
+def test_withheld_counts_what_is_pending_without_sending(monkeypatch):
+    _declare()
+    monkeypatch.setattr(push, "post_batch", lambda *args: pytest.fail("sent a request"))
+    path = "/vibe/unknown.jsonl"
+    cache_db.save_ccreport_files([(path, 1, 100, [_cached_record(model="unknown")])])
+    result = push.withheld(_server())
+    assert result.unpriced_vibe == 1
+    assert result.unpriced_vibe_models == ("unknown",)
+    assert cache_db.load_push_state(_server().url) == {}
+
+
 def _payload(
     *, account_uuid: str | None = _ACCOUNT, dedup_key: str | None = _KEY, **over: Any,
 ):

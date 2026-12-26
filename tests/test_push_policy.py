@@ -842,6 +842,20 @@ class TestStatusCommand:
         assert ccr._fmt_epoch(500.0) in out, "the last push is the last one that stored records"
         assert ccr._fmt_epoch(900.0) in out, "the failed attempt keeps its own timestamp"
 
+    def test_status_explains_what_the_next_push_leaves_here(
+        self, tmp_path, monkeypatch, reachable,
+    ):
+        path = _write_config(tmp_path)
+        monkeypatch.setattr(push, "withheld", lambda server: push.PushResult(
+            server=server.url, unpriced_vibe=3, unpriced_vibe_models=("unknown",),
+        ))
+        before = self._run(monkeypatch, ["server", "status", "--config", str(path)])
+        assert "not sent" not in before, "every file is pending before the first push"
+        cache_db.write_push_attempt("https://ccr.example.net", 500.0, 0, succeeded=True)
+        out = self._run(monkeypatch, ["server", "status", "--config", str(path)])
+        assert "not sent     3 Vibe records: unknown model" in out
+        assert "correct the Vibe log's model evidence" in out
+
     def test_a_bare_server_command_reads_the_default_config(
         self, tmp_path, monkeypatch, reachable,
     ):

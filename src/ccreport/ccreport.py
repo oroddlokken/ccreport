@@ -18,7 +18,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
 from itertools import chain
 from pathlib import Path
-from typing import Any, NamedTuple
+from typing import TYPE_CHECKING, Any, NamedTuple
 
 from rich import box
 from rich.console import Console, Group, RenderableType
@@ -115,6 +115,9 @@ from ccreport.windows import (
     window_instances,
     window_types,
 )
+
+if TYPE_CHECKING:
+    from ccreport.push import PushResult
 
 # The record model and every report's aggregation are in aggregate.py, which
 # imports no rich, so the server can fold the same records with no terminal to
@@ -733,8 +736,13 @@ console = Console(soft_wrap=True)
 
 
 @contextmanager
-def _import_diagnostics(tool: str | None, *, debug: bool = False) -> Generator[list[str]]:
-    """Defer import diagnostics; Vibe notes need debug, unrelated warnings stay visible."""
+def _import_diagnostics(
+    tool: str | None, *, debug: bool = False, repeats: bool = False,
+) -> Generator[list[str]]:
+    """Defer import diagnostics; Vibe notes need debug, unrelated warnings stay visible.
+
+    *repeats* keeps one note per warning, for a caller that counts them.
+    """
     notes: list[str] = []
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always", sources.SourceImportWarning)
@@ -746,7 +754,7 @@ def _import_diagnostics(tool: str | None, *, debug: bool = False) -> Generator[l
                 continue
             if tool is None or warning.source == tool:
                 note = f"{sources.tool_label(warning.source)}: {warning.summary}"
-                if note not in notes:
+                if repeats or note not in notes:
                     notes.append(note)
         else:
             warnings.warn_explicit(item.message, item.category, item.filename, item.lineno)
@@ -1888,6 +1896,50 @@ def cmd_server_status(args) -> None:
                           f"{failures} in a row")
             if reason:
                 console.print(f"               [red]{reason}[/red]")
+        # Only after a push that succeeded: before one, every file is pending
+        # and this would read the whole corpus.
+        if success:
+            for left in _withheld(push.withheld(server)):
+                console.print(f"  not sent     {left.amount}: {left.reason}")
+                console.print(f"               {left.help}")
+
+
+class Withheld(NamedTuple):
+    """One reason a push left records or turns on this machine."""
+
+    amount: str
+    reason: str
+    help: str
+    """What to do about it, which `ccreport server status` prints."""
+
+
+def _withheld(result: "PushResult") -> list[Withheld]:
+    """Every reason *result* left something here, without the ones that count zero."""
+    out = []
+
+    def add(n: int, noun: str, reason: str, help_text: str) -> None:
+        if n:
+            out.append(Withheld(f"{n} {noun}{'' if n == 1 else 's'}", reason, help_text))
+
+    add(result.unattributed - result.unattributed_vibe, "record", "no known account",
+        "Use [bold]ccreport adopt[/bold] for older Claude history. "
+        "Other tools need a known account identity.")
+    add(result.unattributed_vibe, "Vibe record", "no known account",
+        "Set [bold]vibe_account_uuid[/bold] in ccreport.toml to the stable Mistral account ID "
+        "for all retained Vibe history on this machine. Vibe pushes also need a shared "
+        "[bold]vibe_dedup_key[/bold].")
+    add(result.unattributed_turns, "turn", "no known account",
+        "Their whole files stay pending. Use [bold]ccreport adopt[/bold] for older Claude history.")
+    add(result.unkeyed_vibe, "Vibe record", "no usable dedup key",
+        "Their whole files stay pending. Set [bold]vibe_dedup_key[/bold] in ccreport.toml to the "
+        "same non-empty secret on every machine whose copies should dedup.")
+    models = result.unpriced_vibe_models
+    add(result.unpriced_vibe, "Vibe record",
+        "unknown model" if models == ("unknown",)
+        else f"no verified price for {', '.join(repr(model) for model in models)}",
+        "Their whole files stay pending, and no zero cost was stored. Add verified pricing for a "
+        "named model, or correct the Vibe log's model evidence.")
+    return out
 
 
 def cmd_push(args) -> None:
@@ -1905,10 +1957,15 @@ def cmd_push(args) -> None:
               "run `ccreport server connect <url> --token ...` first.", file=sys.stderr)
         sys.exit(1)
 
-    results = push.run_once(
-        full=getattr(args, "full", False), only=args.server, config_path=config,
-        force=True, pull=getattr(args, "server_command", None) == "sync",
-    )
+    with _import_diagnostics(None, debug=True, repeats=True) as notes:
+        results = push.run_once(
+            full=getattr(args, "full", False), only=args.server, config_path=config,
+            force=True, pull=getattr(args, "server_command", None) == "sync",
+        )
+    if notes:
+        plural = "" if len(notes) == 1 else "s"
+        print(f"{len(notes)} import warning{plural}: {' '.join(dict.fromkeys(notes))}",
+              file=sys.stderr)
     if not results:
         print(f"No server matched {args.server!r}.", file=sys.stderr)
         sys.exit(1)
@@ -1933,44 +1990,8 @@ def cmd_push(args) -> None:
             f"{len(result.skipped)} unchanged, {len(result.rejected)} rejected "
             f"({result.records} records{samples}{pulled}{declared})",
         )
-        if result.unattributed:
-            # Printed, because the alternative it replaces printed nothing: a
-            # record no identity covers used to be sent under a placeholder
-            # account and turn up on the server as a third person.
-            console.print(
-                f"  {result.unattributed} records without a known account were left here. "
-                "Use [bold]ccreport adopt[/bold] for older Claude history; "
-                "Other tools need a known account identity.",
-            )
-            if result.unattributed_vibe:
-                console.print(
-                    f"  {result.unattributed_vibe} of those are Mistral Vibe records. Set "
-                    "[bold]vibe_account_uuid[/bold] in ccreport.toml to the stable Mistral "
-                    "account ID for all retained Vibe history on this machine. Vibe pushes "
-                    "also need a shared [bold]vibe_dedup_key[/bold].",
-                )
-        if result.unattributed_turns:
-            console.print(
-                f"  {result.unattributed_turns} turns without a known account were left here; "
-                "their whole files stay pending. Use [bold]ccreport adopt[/bold] for older "
-                "Claude history.",
-            )
-        if result.unkeyed_vibe:
-            console.print(
-                f"  {result.unkeyed_vibe} Mistral Vibe records with a known account were "
-                "left here. Set [bold]vibe_dedup_key[/bold] in ccreport.toml to the same "
-                "non-empty secret on every machine whose copies should dedup, then run "
-                "[bold]ccreport server push[/bold] again; the whole file stays pending "
-                "until every record has a key.",
-            )
-        if result.unpriced_vibe:
-            models = ", ".join(repr(model) for model in result.unpriced_vibe_models)
-            console.print(
-                f"  {result.unpriced_vibe} Mistral Vibe records have no verified price for "
-                f"{models} and were left here; their whole files stay pending. Add verified "
-                "pricing for a named model, or correct the Vibe log's model evidence, then "
-                "run [bold]ccreport server push[/bold] again. No zero cost was stored.",
-            )
+        for left in _withheld(result):
+            console.print(f"  {left.amount} not sent: {left.reason}")
         for path, detail in result.rejected:
             failed = True
             console.print(f"  [red]rejected[/red] {path or '(the request)'}: {detail}")

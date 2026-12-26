@@ -1426,6 +1426,37 @@ def pull_from(server: ServerConfig) -> PushResult:
     return result
 
 
+def _withheld_result(server: ServerConfig, built: Built) -> PushResult:
+    """A result with the counts of what *built* left on this machine."""
+    return PushResult(
+        server=server.url, unattributed=built.unattributed,
+        unattributed_vibe=built.unattributed_vibe, unkeyed_vibe=built.unkeyed_vibe,
+        unattributed_turns=built.unattributed_turns,
+        unpriced_vibe=built.unpriced_vibe,
+        unpriced_vibe_models=built.unpriced_vibe_models,
+    )
+
+
+def withheld(server: ServerConfig) -> PushResult:
+    """What the next push would leave on this machine, read from the cache alone.
+
+    Sends nothing, writes nothing and parses no logs.
+    """
+    from ccreport import cache_db
+    from ccreport.accounts import AccountTimeline
+    from ccreport.project_identity import build_override_fn
+
+    override = build_override_fn()
+    watermark = cache_db.load_push_state(server.url)
+    timeline = AccountTimeline(cache_db.load_account_events())
+    conn = _read_only(cache_db.DB_PATH)
+    try:
+        built = build_files(conn, changed_files(conn, watermark), timeline, override)
+    finally:
+        conn.close()
+    return _withheld_result(server, built)
+
+
 def push_to(server: ServerConfig, *, full: bool = False, db_path: Path | None = None,
             pull: bool = False) -> PushResult:
     """Send everything *server* has not acknowledged, and record what it stored.
@@ -1509,13 +1540,7 @@ def push_to(server: ServerConfig, *, full: bool = False, db_path: Path | None = 
         item["records"] = records
         if replace:
             item["replace"] = True
-    result = PushResult(
-        server=server.url, unattributed=built.unattributed,
-        unattributed_vibe=built.unattributed_vibe, unkeyed_vibe=built.unkeyed_vibe,
-        unattributed_turns=built.unattributed_turns,
-        unpriced_vibe=built.unpriced_vibe,
-        unpriced_vibe_models=built.unpriced_vibe_models,
-    )
+    result = _withheld_result(server, built)
     sent_samples_at = samples_at
     sent_extra_at = extra_at
     batches: list[dict[str, Any]] = pack_batches(files, server.label, server.max_body) + pack_samples(
