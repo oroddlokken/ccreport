@@ -24,6 +24,8 @@ ccu = "ccreport.ccu:main"
 # add the CCQUOTA_STOP gate and the CLAUDE_STATUSLINE_* defaults.
 ccreport-statusline = "ccreport.statusline:main"
 ccreport-quota-guard = "ccreport.quota_guard:main"
+# Vibe's pre_llm/post_llm hooks call this stdlib-only collector on PATH.
+ccreport-vibe-hook = "ccreport.vibe_hook:main"
 
 [build-system]
 requires = ["hatchling", "hatch-vcs"]

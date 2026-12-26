@@ -3,16 +3,19 @@
 from __future__ import annotations
 
 import sys
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     from ccreport.aggregate import UsageRecord
+    from ccreport.project_identity import CwdResolver
 
-TOOL_NAMES = ("claude", "codex", "opencode")
-TOOL_LABELS = {"claude": "Claude Code", "codex": "Codex", "opencode": "OpenCode"}
+TOOL_NAMES = ("claude", "codex", "opencode", "vibe")
+TOOL_LABELS = {
+    "claude": "Claude Code", "codex": "Codex", "opencode": "OpenCode", "vibe": "Mistral Vibe",
+}
 ALL_SOURCES = frozenset(TOOL_NAMES)
 
 
@@ -32,12 +35,15 @@ class SourceUnit:
     Database adapters derive a deterministic signed-63-bit fingerprint as
     mtime_ns and a normalized byte count as size. Neither needs a filesystem
     entry: scan persists this identity exactly as it does a physical JSONL.
+    A loader reads a changed snapshot lazily and receives its previous records;
+    eager adapters leave it None and supply records directly.
     """
 
     path: Path
     mtime_ns: int
     size: int
     records: list[UsageRecord]
+    loader: Callable[[list[UsageRecord], CwdResolver], list[UsageRecord]] | None = None
 
 
 def is_claude(source: str) -> bool:

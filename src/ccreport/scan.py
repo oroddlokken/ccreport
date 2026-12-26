@@ -1,4 +1,4 @@
-"""Read Claude Code and Codex JSONL session logs into the shared report cache.
+"""Read tool usage logs into the shared report cache.
 
 Separate from ccreport.py because the detached push client sends what these
 tables have and imports no rich, as accounts.py is separate for the same
@@ -20,13 +20,14 @@ from typing import NamedTuple
 
 import meteorjson as orjson
 
-from ccreport import codex_scan, project_identity, sources
+from ccreport import codex_scan, project_identity, sources, vibe_history, vibe_hook, vibe_scan
 from ccreport.aggregate import TokenCounts, UsageRecord
 from ccreport.cache_db import (
     check_ccreport_valid,
     init_ccreport_meta,
     invalidate_ccreport,
     load_ccreport_file_meta,
+    load_ccreport_records_for_paths,
     load_known_cwds,
     restamp_orphan_identities,
     save_ccreport_files,
@@ -185,11 +186,11 @@ _source_units: dict[Path, sources.SourceUnit] = {}
 def _script_hash() -> str:
     """SHA256 of the project-naming inputs, used to invalidate the cache.
 
-    This module, codex_scan.py, project_identity.py, and the repo-roots config shape the
-    project names frozen into cached records at parse time, so editing any of
-    them must trigger a re-parse. Nothing in ccreport.py does, since the parse
-    moved here — a change to a report renderer no longer costs a corpus
-    re-parse. pricing.py deliberately does not participate:
+    This module, the source adapters, project_identity.py, and the repo-roots
+    config shape the project names frozen into cached records at parse time, so
+    editing any of them must trigger a re-parse. Nothing in ccreport.py does,
+    since the parse moved here — a change to a report renderer no longer costs a
+    corpus re-parse. pricing.py deliberately does not participate:
     a price change rewrites costs through the cost columns, not through names,
     and hashing it would re-parse the whole corpus every time a model is added.
 
@@ -204,6 +205,9 @@ def _script_hash() -> str:
         h.update(Path(codex_scan.__file__).read_bytes())
         h.update(Path(sources.__file__).read_bytes())
         h.update(Path(__file__).with_name("opencode_scan.py").read_bytes())
+        h.update(Path(vibe_hook.__file__).read_bytes())
+        h.update(Path(vibe_scan.__file__).read_bytes())
+        h.update(Path(vibe_history.__file__).read_bytes())
     except OSError:
         return ""
     try:
@@ -298,7 +302,7 @@ def project_display_name(project_dir: str) -> str:
 
 
 def discover_jsonl_files() -> list[Path]:
-    """Discover physical logs and current virtual OpenCode session snapshots.
+    """Discover physical logs and virtual source snapshots.
 
     A tool switched off in `sources` is not looked for at all. Its cached rows
     then take the orphan path, as a purged log's do, which keeps them through
@@ -316,20 +320,31 @@ def discover_jsonl_files() -> list[Path]:
             files.extend(d.rglob("*.jsonl"))
     if "codex" in enabled:
         files.extend(codex_scan.discover_codex_files())
-    if "opencode" not in enabled:
-        return sorted(set(files))
-    try:
-        units = opencode_scan.discover_opencode_units()
-    except (OSError, ValueError, sqlite3.Error) as exc:
-        # Missing/unsupported stores must not overwrite cached session history
-        # with empty records. Its prior rows remain on the ordinary orphan path.
-        warnings.warn(sources.SourceImportWarning(
-            f"OpenCode snapshot could not be read: {exc}; keeping cached history",
-            "opencode", "Snapshot could not be read; keeping cached history.",
-        ), stacklevel=2)
-    else:
-        _source_units.update((unit.path, unit) for unit in units)
-        files.extend(_source_units)
+    if "opencode" in enabled:
+        try:
+            units = opencode_scan.discover_opencode_units()
+        except (OSError, ValueError, sqlite3.Error) as exc:
+            # Missing/unsupported stores must not overwrite cached session history
+            # with empty records. Its prior rows remain on the ordinary orphan path.
+            warnings.warn(sources.SourceImportWarning(
+                f"OpenCode snapshot could not be read: {exc}; keeping cached history",
+                "opencode", "Snapshot could not be read; keeping cached history.",
+            ), stacklevel=2)
+        else:
+            _source_units.update((unit.path, unit) for unit in units)
+            files.extend(_source_units)
+    if "vibe" in enabled:
+        files.extend(vibe_scan.discover_vibe_files())
+        try:
+            units = vibe_history.discover_vibe_history_units()
+        except (OSError, ValueError) as exc:
+            warnings.warn(sources.SourceImportWarning(
+                f"Vibe history could not be read: {exc}; cached history is kept",
+                "vibe", "Vibe history could not be read; cached history is kept.",
+            ), stacklevel=2)
+        else:
+            _source_units.update((unit.path, unit) for unit in units)
+            files.extend(unit.path for unit in units)
     return sorted(set(files))
 
 
@@ -561,12 +576,21 @@ def _parse_changed_files(
             continue
         try:
             if unit is not None:
-                records, turns = unit.records, []
+                if unit.loader is None:
+                    records = unit.records
+                else:
+                    previous = _deserialize_records(
+                        load_ccreport_records_for_paths([key]).get(key, []),
+                    )
+                    records = unit.loader(previous, resolve)
+                turns = []
+            elif vibe_scan.is_vibe_file(path):
+                records, turns = vibe_scan.parse_vibe_file(path, resolve=resolve), []
             elif codex_scan.is_codex_file(path):
                 records, turns = codex_scan.parse_rollout_file(path, resolve=resolve), []
             else:
                 records, turns = parse_jsonl(path, resolve=resolve)
-        except (OSError, UnicodeDecodeError):
+        except (OSError, UnicodeDecodeError, vibe_scan.VibeReadError):
             # Skipping the save leaves the file's previous cache entry whole;
             # this run under-reports it, the next readable parse restores it.
             # Saving a partial parse would not.

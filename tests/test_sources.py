@@ -10,12 +10,14 @@ from ccreport.aggregate import TokenCounts, UsageRecord
 
 
 def test_static_tool_names_and_labels():
-    assert sources.TOOL_NAMES == ("claude", "codex", "opencode")
+    assert sources.TOOL_NAMES == ("claude", "codex", "opencode", "vibe")
     assert sources.tool_label("opencode") == "OpenCode"
+    assert sources.tool_label("vibe") == "Mistral Vibe"
     assert sources.tool_label("future-tool") == "future-tool"
     assert sources.is_claude("claude")
     assert not sources.is_claude("codex")
     assert not sources.is_claude("opencode")
+    assert not sources.is_claude("vibe")
 
 
 def _unit() -> sources.SourceUnit:
