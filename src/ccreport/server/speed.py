@@ -184,7 +184,7 @@ _CACHE: dashboard.StampCache[SpeedView] = dashboard.StampCache(CACHE_MAX)
 
 def cached_build(database: db.Database, days: int, now: datetime | None = None, *,
                  account: str = "", project: str = "") -> SpeedView:
-    """build(), held against the stamp the dashboard's index is held at.
+    """build(), cached under the same stamp as the dashboard's index.
 
     `db.content_stamp` moves on every file a push replaces, and a file's turns
     are replaced with its records, so neither half can go stale behind it.

@@ -370,7 +370,7 @@ def _load_full(
         key = str(path)
         # Popped before the unreadable check so that whatever is left below is
         # exactly the orphans, and so the raw rows are freed as they are
-        # consumed rather than held until the loop ends.
+        # consumed rather than kept until the loop ends.
         raw = records_by_file.pop(key, None)
         if key in unreadable:
             continue
@@ -1409,7 +1409,7 @@ def report_json(
     With *pulled*, even an empty one, every entry has `pulled` and `calls`.
 
     Emitted one record at a time. Collecting the entries into a list and
-    passing that to json.dumps held a 12-key dict per record alongside the
+    passing that to json.dumps kept a 12-key dict per record in memory alongside the
     UsageRecord it came from, and then the whole serialized document as a
     single string alongside both — three copies of the whole corpus, on the
     one code path that never gets to use the rollups.
@@ -1857,7 +1857,7 @@ def cmd_server_status(args) -> None:
             console.print(f"  redacting    {', '.join(server.exclude)}")
         console.print(f"  network gate {', '.join(server.networks) or 'none'}")
         if server.networks and not push.on_allowed_network(server.networks):
-            console.print("               [yellow]off-network: pushes are held[/yellow]")
+            console.print("               [yellow]off-network: not pushing[/yellow]")
         console.print(f"  interval     {server.interval_s // 60} min")
         attempt, failures, stopped = cache_db.read_push_attempt(server.url)
         success, reason = cache_db.read_push_outcome(server.url)
@@ -2993,7 +2993,7 @@ def cmd_archive(args) -> None:
         for reason in plan.held_back.values():
             reasons[reason] = reasons.get(reason, 0) + 1
         for reason, n in sorted(reasons.items()):
-            console.print(f"Held back: [yellow]{n}[/yellow] purged files — {reason}")
+            console.print(f"Not folded: [yellow]{n}[/yellow] purged files — {reason}")
     if args.dry_run:
         console.print("[dim]--dry-run: nothing was written.[/dim]")
         return

@@ -292,7 +292,7 @@ class RateFetch:
         self._rates: dict[str, float] = {}
         self._rejected: set[str] = set()
         # Daemon so a run that exits before consuming the rates (no records,
-        # or a failure) is not held open by a request still in its timeout.
+        # or a failure) does not wait for a request still in its timeout.
         self._thread = threading.Thread(target=self._run, daemon=True)
         self._thread.start()
 

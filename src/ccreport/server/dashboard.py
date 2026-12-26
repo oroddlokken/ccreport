@@ -840,17 +840,17 @@ _CACHE_LOCK = threading.Lock()
 
 
 def cache_stamp(conn, now: datetime) -> tuple:
-    """What a held view is checked against: what has been pushed, and the day.
+    """What a cached view is checked against: what has been pushed, and the day.
 
     `db.content_stamp` covers every write and every name typed into /settings.
     The local date is beside it because a range ends at the next midnight, and
-    a view held across one keeps drawing yesterday's axis.
+    a view cached across one keeps drawing yesterday's axis.
     """
     return db.content_stamp(conn), now.strftime("%Y-%m-%d")
 
 
 class StampCache[T]:
-    """Built views, each held until the stamp it was built from moves.
+    """Built views, each kept until the stamp it was built from moves.
 
     *limit* evicts the least recently served entry and belongs to a key space
     that grows — one entry per entity, per window instance, per day. A key
@@ -871,11 +871,11 @@ class StampCache[T]:
         self._held.clear()
 
     def get(self, key: tuple, stamp: tuple, build: Callable[[], T]) -> T:
-        """The view held for *key* under *stamp*, or what *build* returns.
+        """The view cached for *key* under *stamp*, or what *build* returns.
 
         Whatever *build* raises propagates and nothing is stored for it: a URL
         naming a window nobody pushed is a 404 on every request rather than a
-        held one.
+        cached one.
         """
         with _CACHE_LOCK:
             held = self._held.get(key)
@@ -925,7 +925,7 @@ DETAIL_CACHE_MAX = 96
 Chosen against what one weighs rather than picked round: an all-time entry on a
 three-year corpus is its four charts, seven series each over a day per column,
 plus the breakdown rows behind them -- a few hundred kilobytes at the top end.
-Ninety-six of those is tens of megabytes held against a server whose database
+Ninety-six of those is tens of megabytes of memory against a server whose database
 is hundreds, and it covers every model, machine and account a server has with
 room for the months people click through.
 """

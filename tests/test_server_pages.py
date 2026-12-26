@@ -956,7 +956,7 @@ class TestSettingsOverviewCache:
         other = TestClient(create_app(sf.config(tmp_path / "other")))
         assert "me@example.net" not in other.get("/settings/accounts").text
 
-    def test_the_tiers_page_reads_the_held_table(self, client, monkeypatch):
+    def test_the_tiers_page_reads_the_cached_table(self, client, monkeypatch):
         """Its 404 check is the same query the accounts table already paid for."""
         self._push(client)
         client.get("/settings/accounts")
@@ -965,7 +965,7 @@ class TestSettingsOverviewCache:
 
 
 def _refuse(*_args, **_kwargs):
-    raise AssertionError("the held table should have answered")
+    raise AssertionError("the cached table should have been used")
 
 
 class TestPreferences:

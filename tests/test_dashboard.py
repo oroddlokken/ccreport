@@ -1093,7 +1093,7 @@ class TestPlanSpanOnScopedPages:
 
 
 class TestStampCache:
-    """The one mechanism behind every held view: the index, an entity page, a
+    """The one mechanism behind every cached view: the index, an entity page, a
     window list, a window and the two /settings tables."""
 
     def test_a_second_get_under_one_stamp_reuses_the_first(self):
