@@ -110,6 +110,55 @@ def test_vibe_records_are_local_and_push_leaves_them_unattributed():
     assert built.unattributed == 1
 
 
+def test_declared_vibe_account_applies_at_read_time_and_in_rollups():
+    project_identity.CONFIG_PATH.write_text(
+        'vibe_account_uuid = "mistral-account"\nvibe_dedup_key = "shared-test-key"\n'
+    )
+    cache_db.init_ccreport_meta(scan.CACHE_VERSION, "test")
+    record = _record()
+    assert ccr._keep(record, **ccr._keep_filters(None, None, None, None))
+    assert record.account_uuid == "mistral-account"
+    assert record.account == "mistral-account (Mistral Vibe)"
+    assert ccr._pre_capture_records([record], [{"ts": 9e9, "source": "capture"}]) == []
+
+    ccr._build_rollups([record], datetime(2026, 12, 27, tzinfo=UTC).timestamp(), "fp")
+    loaded = ccr._rollup_records(cache_db.load_ccreport_rollups())
+    assert len(loaded) == 1
+    assert loaded[0].account_uuid == "mistral-account"
+    assert loaded[0].account == "mistral-account (Mistral Vibe)"
+
+
+def test_declaration_covers_orphaned_cache_and_push():
+    project_identity.CONFIG_PATH.write_text(
+        'vibe_account_uuid = "mistral-account"\nvibe_dedup_key = "shared-test-key"\n'
+    )
+    cache_db.init_ccreport_meta(scan.CACHE_VERSION, "test")
+    cache_db.save_ccreport_files([
+        ("/purged/vibe.jsonl", 1, 100, scan._serialize_records([_record()])),
+    ])
+
+    orphaned = ccr._load_full([], set(), None, None, None, None)
+    assert len(orphaned) == 1
+    assert orphaned[0].account_uuid == "mistral-account"
+
+    built = push.build_files(
+        cache_db.get_connection(), [("/purged/vibe.jsonl", 1, 100)],
+        AccountTimeline([]), None,
+    )
+    assert built.unattributed == 0
+    payload = built.files[0]["records"][0]
+    assert payload["account_uuid"] == "mistral-account"
+    assert payload["account_label"] == "mistral-account (Mistral Vibe)"
+
+
+def test_vibe_declaration_moves_the_rollup_fingerprint():
+    cache_db.init_ccreport_meta(scan.CACHE_VERSION, "test")
+    args = (datetime(2026, 12, 1, tzinfo=UTC), set(), [])
+    assert ccr._rollup_fingerprint(*args, None) != ccr._rollup_fingerprint(
+        *args, "mistral-account",
+    )
+
+
 @pytest.mark.parametrize("command", ["model", "tool", "daily"])
 def test_cli_accepts_vibe_tool_and_excludes_claude_pull(monkeypatch, command):
     monkeypatch.setattr(ccr.sys, "argv", ["ccreport", command, "--tool", "vibe", "--all", "--json"])

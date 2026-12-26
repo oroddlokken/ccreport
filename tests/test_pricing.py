@@ -60,6 +60,28 @@ class TestFindPricing:
             prices = find_pricing(alias)
             assert prices is not None, f"Alias {alias!r} returned None"
 
+    @pytest.mark.parametrize(("model", "ts", "expected"), [
+        (
+            "mistral-large-4-0", datetime(2026, 10, 6, tzinfo=UTC),
+            (0.7e-06, 2.1e-06, 0.07e-06),
+        ),
+        (
+            "mistral-5-0-flash", datetime(2026, 12, 17, tzinfo=UTC),
+            (0.21e-06, 0.6e-06, 0.025e-06),
+        ),
+        (
+            "mistral-5-flash", datetime(2026, 12, 17, tzinfo=UTC),
+            (0.21e-06, 0.6e-06, 0.025e-06),
+        ),
+    ])
+    def test_mistral_launch_prices(self, model, ts, expected):
+        prices = present(find_pricing(model, ts))
+        assert tuple(prices[k] for k in ("input", "output", "cache_read")) == expected
+        assert prices["cache_create"] == 0.0
+        cost = calc_cost(1_000_000, 1_000_000, 1_000_000, 1_000_000, model, ts)
+        assert cost == pytest.approx(sum(expected) * 1_000_000)
+        assert find_pricing(model, ts - timedelta(days=1)) is None
+
     def test_unknown_model_returns_none(self):
         assert find_pricing("nonexistent-model-xyz") is None
 

@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import time
 from datetime import UTC, datetime, timedelta
-from typing import Literal, Self
+from typing import Self
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Request
 from pydantic import BaseModel, Field, model_validator
@@ -65,7 +65,7 @@ class IngestRecord(BaseModel):
     which prices every write at the 5-minute rate."""
     fast: bool = False
     """Whether the call ran in fast mode. Absent before protocol 6."""
-    source: Literal["claude", "codex", "opencode"] = "claude"
+    source: sources.ToolName = "claude"
     provider: str | None = None
     reported_cost_usd: float | None = None
     thread_id: str | None = None
@@ -81,13 +81,13 @@ class IngestRecord(BaseModel):
 
 
     @model_validator(mode="after")
-    def valid_codex_tokens(self) -> Self:
-        """Reasoning is an output subset; Codex has no cache-write counter."""
-        if self.source == "codex":
+    def valid_source_tokens(self) -> Self:
+        """Reasoning is an output subset for Codex and Vibe; Codex has no cache writes."""
+        if self.source in ("codex", "vibe"):
             if self.reasoning_output_tokens > self.output_tokens:
                 raise ValueError("reasoning_output_tokens must not exceed output_tokens")
-            if self.cache_create:
-                raise ValueError("Codex cache_create is unsupported")
+        if self.source == "codex" and self.cache_create:
+            raise ValueError("Codex cache_create is unsupported")
         if self.cache_create_1h > self.cache_create:
             raise ValueError("cache_create_1h must not exceed cache_create")
         return self
@@ -417,22 +417,26 @@ def _ingest_file(
 ) -> FileResult:
     """Store one file, or say why it was skipped or refused.
 
-    A file of a tool CCREPORT_SERVER_SOURCES switched off is skipped before
-    anything is stored, and whatever an earlier push stored for it is left as
-    it stands for the reports to leave out. Skipped rather than refused, because
-    the client moves its watermark on a skip and would resend a refusal forever.
+    A file with any record of a tool CCREPORT_SERVER_SOURCES switched off is
+    skipped before anything is stored, and whatever an earlier push stored for
+    it is left as it stands for the reports to leave out. The whole file is
+    skipped, not just the disabled rows: replacement deletes every row for the
+    (machine, path) pair, so storing the enabled subset could erase the rest.
+    Skipped rather than refused, because the client moves its watermark on a
+    policy skip and would resend a refusal forever.
     """
-    if item.records and all(rec.source not in enabled for rec in item.records):
+    disabled = next((rec for rec in item.records if rec.source not in enabled), None)
+    if disabled is not None:
         return FileResult(
             path=item.path, status=SKIPPED,
-            detail=f"Source {item.records[0].source!r} is not ingested by this server.",
+            detail=f"Source {disabled.source!r} is not ingested by this server.",
         )
     if not item.replace and db.file_fingerprint(
         conn, machine_id, item.path,
     ) == (item.mtime_ns, item.size):
         return FileResult(path=item.path, status=SKIPPED, records=len(item.records))
     try:
-        rows = [_row(machine_id, item.path, rec) for rec in item.records if rec.source in enabled]
+        rows = [_row(machine_id, item.path, rec) for rec in item.records]
     except LookupError as exc:
         return FileResult(
             path=item.path, status=REJECTED,

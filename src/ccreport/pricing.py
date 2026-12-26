@@ -117,7 +117,7 @@ def _tz_from_env(tz_env: str | None) -> ZoneInfo:
         return ZoneInfo("UTC")
 
 # Source: https://github.com/BerriAI/litellm model_prices_and_context_window.json
-LAST_CHECKED = "2026-10-15"
+LAST_CHECKED = "2026-12-26"
 
 # OpenAI Standard API valuation, not Codex subscription charges. Verified against
 # LiteLLM and https://developers.openai.com/api/docs/pricing plus model pages
@@ -459,6 +459,17 @@ PRICING_HISTORY: list[dict[str, Any]] = [
         },
     },
     {
+        # Mistral Large 4 launched 2026-10-06. Its announcement and model page
+        # name mistral-large-4-0 at $0.70/$2.10 per MTok, with $0.07 cached input.
+        "effective": "2026-10-06",
+        "models": {
+            "mistral-large-4-0": {
+                "input": 0.7e-06, "output": 2.1e-06,
+                "cache_create": 0e-06, "cache_read": 0.07e-06,
+            },
+        },
+    },
+    {
         # Haiku 5.5 released 2026-10-07, $0.10/$0.50 per MTok up to a 100k
         # prompt and $0.50/$2.50 over it. Its tier is whole-prompt rather than
         # per-type: see LONG_PROMPT_KEY.
@@ -494,6 +505,18 @@ PRICING_HISTORY: list[dict[str, Any]] = [
         },
     },
     {
+        # Mistral 5 Flash launched 2026-12-17. The release notes name both
+        # mistral-5-flash and mistral-5-0-flash at $0.21/$0.60 per MTok, with
+        # $0.025 cached input; the alias below resolves the shorter ID.
+        "effective": "2026-12-17",
+        "models": {
+            "mistral-5-0-flash": {
+                "input": 0.21e-06, "output": 0.6e-06,
+                "cache_create": 0e-06, "cache_read": 0.025e-06,
+            },
+        },
+    },
+    {
         # Opus 5.6 and Sonnet 5.6 launched 2026-12-21 at their 5.5 prices, per
         # platform.claude.com/docs/en/about-claude/pricing on that day.
         # Opus 5.6 has no "fast" key: fast mode is listed at 2x ($8/$40) but is
@@ -516,6 +539,7 @@ MODEL_ALIASES: dict[str, str] = {
     # Official Mistral model cards name these exact API aliases.
     "codestral-latest": "codestral-2508",
     "mistral-large-latest": "mistral-large-2512",
+    "mistral-5-flash": "mistral-5-0-flash",
     "pixtral-large-latest": "pixtral-large-2411",
     # OpenCode/Copilot expose these exact Anthropic model spellings. Keep the
     # original ID on records; aliases only resolve the Standard API valuation.

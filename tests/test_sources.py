@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from ccreport import scan, sources
+from ccreport import project_identity, scan, sources
 from ccreport.aggregate import TokenCounts, UsageRecord
 
 
@@ -18,6 +18,35 @@ def test_static_tool_names_and_labels():
     assert not sources.is_claude("codex")
     assert not sources.is_claude("opencode")
     assert not sources.is_claude("vibe")
+
+
+def test_vibe_account_uuid_is_an_explicit_optional_declaration():
+    assert sources.vibe_account_uuid() is None
+    project_identity.CONFIG_PATH.write_text('vibe_account_uuid = "  mistral-account  "\n')
+    assert sources.vibe_account_uuid() == "mistral-account"
+
+
+@pytest.mark.parametrize("value", ['""', '"   "', "123", '["mistral-account"]'])
+def test_an_invalid_vibe_account_declaration_is_ignored(value, capsys):
+    project_identity.CONFIG_PATH.write_text(f"vibe_account_uuid = {value}\n")
+    assert sources.vibe_account_uuid() is None
+    assert "vibe_account_uuid must be a non-empty string" in capsys.readouterr().err
+
+
+def test_vibe_dedup_key_is_a_separate_shared_declaration():
+    assert sources.vibe_dedup_key() is None
+    project_identity.CONFIG_PATH.write_text(
+        'vibe_account_uuid = "mistral-account"\nvibe_dedup_key = "  shared-secret  "\n'
+    )
+    assert sources.vibe_account_uuid() == "mistral-account"
+    assert sources.vibe_dedup_key() == "shared-secret"
+
+
+@pytest.mark.parametrize("value", ['""', '"   "', "123", '["shared-secret"]'])
+def test_an_invalid_vibe_dedup_key_is_ignored(value, capsys):
+    project_identity.CONFIG_PATH.write_text(f"vibe_dedup_key = {value}\n")
+    assert sources.vibe_dedup_key() is None
+    assert "vibe_dedup_key must be a non-empty string" in capsys.readouterr().err
 
 
 def _unit() -> sources.SourceUnit:

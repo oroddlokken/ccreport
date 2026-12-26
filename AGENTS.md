@@ -84,6 +84,8 @@ answered to its last block — for `ccreport speed`. It imports nothing from
 ccreport, because scan.py stamps the span at parse time and the status line
 reads the same derivation. The span and the turns are pushed (protocol 3), and
 `server/speed.py` folds them through the same `SpeedBucket` for `/speed`.
+Vibe's spans are null and `server/reports.load_speed` excludes its records;
+request-speed support for Vibe is out of scope.
 
 `wrapped.py` has the numbers behind `ccreport wrapped`: the range, the
 streaks, the plan value and the persona. It renders nothing and imports no rich;
@@ -195,8 +197,9 @@ Detailed calculations: `docs/calculation-reference.md`. Read on demand.
   line out is how a later reconnect to the same server would read as open
 - What the client and the server agree on over the wire is
   `protocol.PROTOCOL_VERSION`, one integer bumped by hand when the bytes change:
-  a new payload section, a renamed or retyped field, a response key a client
-  reads. Not the package version, which hatch-vcs reads off the newest `vX.Y.Z`
+  a new payload section, a renamed or retyped field, a new accepted value for a
+  wire field, a response key a client reads. Not the package version, which
+  hatch-vcs reads off the newest `vX.Y.Z`
   tag and which moves with every release whether or not the bytes did, and not
   a commit sha, which differs on every commit and so can only ever be advisory.
   A refactor that moves no bytes needs no bump, and neither does a schema change
@@ -208,8 +211,11 @@ Detailed calculations: `docs/calculation-reference.md`. Read on demand.
   and treats it as terminal the way it treats a 401 — a half-read payload
   answered 200 is the failure this exists to catch, so `post_batch` also refuses
   a reply whose `protocol` is below its own, which is the only thing that
-  catches a server predating the field. A client *behind* pushes normally;
-  that direction is a line in `ccreport server status`, never a refusal.
+  catches a server predating the field. Protocol 8 added Vibe's source value;
+  a protocol-7 server validates that nested field before its protocol check and
+  answers 422, so `post_batch` treats that specific refusal as terminal with an
+  update instruction. A client *behind* pushes normally; that direction is a
+  line in `ccreport server status`, never a refusal.
   `ccreport server connect` checks it at setup and writes no push.toml on a
   mismatch
 - `ccreport server pull` and `server sync` bring back what the account's *other*
@@ -321,6 +327,11 @@ Detailed calculations: `docs/calculation-reference.md`. Read on demand.
   has no price for fails that whole file with a reason in the response — never
   a stored zero, which is a week of money that looks like an idle week. Only
   the `<...>` pseudo-models cost a known zero
+- The client checks a Vibe record's price before it offers the file.
+  `push.build_files` withholds the whole file when any record has no verified
+  price, counts those records and names their models in the push output, and
+  leaves the watermark unmoved. The server check above remains the boundary for
+  direct ingest and older clients
 - The server refuses forms sent from other sites. `middleware.OwnFormsOnly` is
   around the whole app, so a new route needs nothing. A route that a program posts
   to checks a token and goes in its `exempt` set in `factory.py`
@@ -433,19 +444,29 @@ Detailed calculations: `docs/calculation-reference.md`. Read on demand.
   as a bare `/static/…` path. It stamps the URL with the file's mtime, because
   StaticFiles sends no Cache-Control and a browser is otherwise free to use
   yesterday's app.css against a page you just changed
-- The client resolves before it sends: the account from `account_events`
-  (`accounts.py`, shared with the CLI so a detached push needs no rich) and the
-  project name through this machine's own override rules. The server has no
-  merge rules and treats the pushed name as final. Each record also has the
-  machine's UTC offset at that instant, which is what makes `server_records.day`
-  the machine's calendar day rather than the server's. A row no event covers is
-  left here rather than sent under a placeholder, which grouped on the server as
-  an account of its own with real spend — `_attribution` is where all three
-  builders answer that, and `ccreport adopt` is what claims the history. A file
-  whose every record is uncovered is not offered at all, since the server
-  replaces what it has per (machine, path) and an emptied file erases rows it
-  may be the only copy of; a file the log covers in part sends that part and
-  stamps its watermark, so the rest needs a `--full` push once the claim exists
+- The client resolves before it sends: a Claude account from `account_events`
+  (`accounts.py`, shared with the CLI so a detached push needs no rich), another
+  tool's stored `account_uuid`, or Vibe's explicit top-level `vibe_account_uuid`
+  in `ccreport.toml`; and the project name through this machine's own override
+  rules. The server has no merge rules and treats the pushed name as final. Each
+  record also has the machine's UTC offset at that instant, which is what makes
+  `server_records.day` the machine's calendar day rather than the server's. A
+  row no identity covers is left here rather than sent under a placeholder,
+  which grouped on the server as an account of its own with real spend.
+  `push._attribution` answers Claude records and `push._payload_record` applies
+  the external identities. `ccreport adopt` claims older Claude history only.
+  `sources.vibe_account_uuid()` is the user's attestation that one stable
+  Mistral account ID paid for all retained Vibe history on this machine; local
+  `_keep` and push apply it at read time, so existing and orphaned cache rows
+  need no migration, and the rollup fingerprint includes it. After changing the
+  declaration, a `--full` push offers files whose watermark already moved. A
+  file with any record or turn no identity covers is withheld whole, since the
+  server replaces what it has per (machine, path) and a partial or emptied file
+  could erase rows it may be the only copy of; no partial watermark moves. Once
+  the claim exists, the next push offers the whole file, or `--full` recovers a
+  file an earlier push acknowledged only in part. `PushResult.unattributed_turns`
+  counts turns omitted for want of an account, and the CLI prints the adoption
+  hint rather than leaving a turn-only withholding silent
 - `~/.config/ccreport/push.toml` is the machine's whole push policy — server,
   token, `restricted`, `allow`, `exclude`, `salt`, `networks`,
   `interval_minutes` — written by
@@ -473,10 +494,23 @@ Detailed calculations: `docs/calculation-reference.md`. Read on demand.
   so unlike a file with no lines at all it is a marker that names what it
   claims. The name runs to the end of the line, so one with a space survives
 - A restricted machine sends every record's counts and strips the identity of
-  any project outside `allow`: project, session, cwd and repo all become null.
-  `exclude` is the other direction and needs no restriction: the projects it
-  names lose the same four fields however open the server is, so a machine can
-  name every project but the two it cannot show. The two lists compose rather
+  any project outside `allow`: project, session, cwd and repo all become null,
+  and an external record's `thread_id` goes with them. Vibe's `mid` also names
+  its session, so redaction nulls it. Every pushed Vibe `dk`, open or redacted,
+  comes from `push._vibe_dedup`: HMAC-SHA256 under the dedicated shared
+  `vibe_dedup_key`, over a version, importer namespace, stored session ID and
+  the journal action ID or hook collector line. Timestamp, model and token
+  counts are not inputs, so copied calls with different usage dedup while
+  distinct IDs with identical usage stay distinct. Machines must share that key;
+  push tokens and salts do not affect it. The pseudonym is stable and
+  correlatable, not anonymization. A missing key or unusable stored identity
+  leaves the record local rather than sending `dk=None`. Independently collected
+  hook files with different line assignments do not dedup. The file path remains
+  the server's per-file replacement key and can identify a session file;
+  redaction applies to record fields. `exclude` is the other
+  direction and needs no restriction: the projects it names lose
+  the same identity fields however open the server is, so a machine can name every
+  project but the two it cannot show. The two lists compose rather
   than order each other — a project in both is stripped, or `exclude` would
   mean nothing on the server it is most needed on — and an excluded project
   goes into the same per-account bucket a restricted one does.
@@ -488,13 +522,30 @@ Detailed calculations: `docs/calculation-reference.md`. Read on demand.
   the whole account segment, slash included. `push.pseudonym` and
   `pseudo_session` are kept with no caller, as is `salt`, so re-introducing a
   grouping key needs no config migration
-- Changing `restricted`, `allow`, `exclude`, the local merge rules or
+- Changing `restricted`, `allow`, `exclude`, `salt`, the local merge rules or
   `push.REDACTION_SHAPE` moves `policy_hash`, which clears the watermark *and*
   sets `replace` on every file — the server's skip is keyed on (mtime_ns, size),
   and the logs that had the old names are closed and will never change
-  again. REDACTION_SHAPE is what a change to `redact` has to move: the salt no
-  longer varies with the redaction, so nothing else in that material would.
-  How wide the re-push is, is `push.repush_scope`. A digest cannot say which of
+  again. REDACTION_SHAPE is what a change to `redact` has to move when it
+  changes bytes a server already accepted. Vibe's keyed dedup shape needed no
+  bump: protocol 7 rejected every Vibe record, so no stored bytes used the old
+  shape. `vibe_account_uuid` and `vibe_dedup_key` are not in `policy_hash`.
+  Changing the account declaration needs the documented `--full` push. A file
+  with any record or turn lacking an identity or usable key is withheld whole,
+  so setting a previously missing key leaves the whole file pending rather than
+  moving a partial watermark. `push_to` captures both Vibe settings before
+  payload construction and redaction, and keeps the replacement stamp while any
+  pending file was withheld, rejected or skipped as an unchanged fingerprint,
+  so their next offer cannot read as unchanged. A source-policy skip has a
+  detail and is acknowledged instead, so a disabled source is not resent forever.
+  It refuses an invalid Vibe wire key after redaction
+  before transport. The dedup key is write-once for a server's Vibe history:
+  changing it needs a coordinated update of every machine and a clear or rebuild
+  of the affected server rows, not merely a full push from one machine. Removing
+  either declaration leaves the server's rows in place because no partial or
+  emptied file is offered. How wide the
+  re-push is, is
+  `push.repush_scope`. A digest cannot say which of
   its six inputs moved, so both project lists are stored beside it and
   substituting them back into the hash is what tells them from the rest:
   reproduce the stored digest and the lists were the only difference, and then
@@ -517,9 +568,10 @@ Detailed calculations: `docs/calculation-reference.md`. Read on demand.
   batch rather than after the loop and the new policy is stored before the
   first one goes out. The clear and the `replace` stamping are separate for
   that reason: `read_push_replacing` keeps the stamp after a run that died
-  partway, where clearing again would throw away the batches the server already
-  stored, and dropping the stamp would offer the rest as an ordinary push that
-  the server's (mtime_ns, size) skip then ignores
+  partway or left a file withheld, rejected or skipped as an unchanged
+  fingerprint, where clearing again would throw away the batches the server already stored, and dropping
+  the stamp would offer the rest as an ordinary push that the server's
+  (mtime_ns, size) skip then ignores
 - What the server calls an account is `reports.account_display`: the
   `account_aliases` row, then `server_records.account_label`, then the uuid. The
   /settings/accounts page writes it and `server_records` is never rewritten, so
@@ -637,10 +689,12 @@ Detailed calculations: `docs/calculation-reference.md`. Read on demand.
   (`CCREPORT_SERVER_SOURCES`); Claude is always in both. A tool switched off is
   hidden, never deleted: `scan.discover_jsonl_files` stops looking for it, so
   its cached rows take the orphan path, `load_all_records` filters them out,
-  `push.changed_files` stops offering its files, ingest answers them `skipped`
-  (a `rejected` file is resent forever) and `reports._clauses`/`_dedup_clause`
-  leave stored rows out of every page. A new reader of either table goes
-  through those, or it draws what the switch hid
+  `push.changed_files` stops offering its files, ingest skips a whole file with
+  any disabled-source record rather than replacing it with the enabled subset,
+  and `reports._clauses`/`_dedup_clause` leave stored rows out of every page.
+  The detailed policy skip is acknowledged so it is not resent forever; after
+  re-enabling the source, `--full` offers files acknowledged while it was off.
+  A new reader of either table goes through those, or it draws what the switch hid
 - `exchange.py` keeps the Norges Bank walk-back and the negative cache; where
   the rows are written is swappable through `use_rate_store`, which is how the server
   converts against its own `exchange_rates` table instead of a client cache
@@ -695,7 +749,9 @@ Detailed calculations: `docs/calculation-reference.md`. Read on demand.
   select on. The rows are valid only against a fingerprint written in the same
   transaction, and it hashes `pricing.py` even though `_script_hash()`
   deliberately does not — a rollup freezes each record's cost and nothing
-  recomputes a frozen sum
+  recomputes a frozen sum. The fingerprint also includes the account events,
+  project overrides and `vibe_account_uuid`, because a rollup freezes those
+  read-time attribution answers too
 - `ccreport archive` folds the purged half of `ccreport_records` into
   `ccreport_archive` at day grain and deletes the rows. That table is a store,
   not a cache: nothing rebuilds it, and it has the identity raw —
@@ -729,15 +785,30 @@ Detailed calculations: `docs/calculation-reference.md`. Read on demand.
   stored totals as it stands
 - Read-time dedup goes through `pricing.dedup_identity()`. It falls back to
   record content when the log had no `message.id` or `requestId`; only the
-  log's own key is persisted
-- Which account a record billed to comes from the `account_events` change log,
-  not the JSONL — a session log names no account. Slow-path renders append an
-  event when the config file names a different identity or tier, and `ccreport`
-  stamps each record at read time from the newest event at or before it.
-  `cache_db._ACCOUNT_IDENTITY_COLS` answers "same account?",
+  log's own key is persisted. Vibe keeps its raw session-qualified keys in the
+  local cache; `push._vibe_dedup` alone derives the shared-HMAC wire identity
+  from those keys, never from timestamps or token counts
+- Which account a Claude record billed to comes from the `account_events`
+  change log, not the JSONL — a session log names no account. Slow-path renders
+  append an event when the config file names a different identity or tier, and
+  `ccreport` stamps each record at read time from the newest event at or before
+  it. `cache_db._ACCOUNT_IDENTITY_COLS` answers "same account?",
   `cache_db.effective_limit_tier()` picks the user tier over the org one, and
   `ccreport adopt` claims pre-capture history — the rest is
   `docs/calculation-reference.md` section 9
+- External tools never use that timeline. Codex keeps the account ID its log
+  recorded. Vibe's logs record none, so `sources.vibe_account_uuid()` reads the
+  explicit top-level `vibe_account_uuid` declaration instead: one stable
+  Mistral account ID attested by the user for all retained Vibe history on the
+  machine, applied by local `_keep` and `push.build_files` at read time. It
+  never comes from a current login or from credentials, and changing it moves
+  the rollup fingerprint. Push also requires `sources.vibe_dedup_key()`, a
+  dedicated secret shared by machines whose copies should dedup; an
+  account-covered row without a usable key stays local in `unkeyed_vibe`, and
+  its whole file stays pending. Changing the account declaration needs a
+  `--full` push; setting a previously missing key needs one only when recovering
+  a file an earlier push acknowledged in part. The key itself is write-once for
+  a server's Vibe history
 - `account_events.source` says which of three things a row is, and the readers
   turn on it rather than on `ts`: a `capture` is a reading of the config file
   and is permanent, a `backfill` is a plan change declared off a billing

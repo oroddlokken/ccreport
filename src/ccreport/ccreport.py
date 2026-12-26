@@ -206,20 +206,23 @@ def _keep(
     seen_keys: set[str],
     override: "Callable[[str | None, str | None, str], str] | None",
     accounts: "AccountTimeline | None",
+    vibe_account_uuid: str | None = None,
 ) -> bool:
     """Whether this record belongs in the report.
 
-    Three side effects, all deliberate: the override renames *rec*'s project
-    and the timeline stamps its account, both before the matching filter reads
-    them, and a first-seen dedup key is added to *seen_keys*. Live and
-    purged-file records go through this one copy, so a filter added here also
-    applies to the older half of the corpus.
+    The override renames *rec*'s project, and the Claude timeline or explicit
+    Vibe declaration stamps its account, before the matching filter reads them.
+    A first-seen dedup key is added to *seen_keys*. Live and purged-file records
+    go through this one copy, so a filter added here also applies to the older
+    half of the corpus.
 
     The dedup key is pricing.dedup_identity, shared with the cost readers so
     the two cannot drift on which records are the same message.
     """
     if override:
         rec.project = override(rec.repo, rec.cwd, rec.project)
+    if rec.source == "vibe" and vibe_account_uuid is not None:
+        rec.account_uuid = vibe_account_uuid
     if not sources.is_claude(rec.source):
         label = "ChatGPT" if rec.source == "codex" else sources.tool_label(rec.source)
         rec.account = (f"{rec.account_uuid} ({label})" if rec.account_uuid
@@ -263,7 +266,8 @@ def _keep_filters(
 
     *accounts* lets a caller that has already read the change log — the rollup
     fingerprint does — hand the timeline over instead of paying for a second
-    read of it.
+    read of it. The Vibe declaration is read once for the same bundle, so every
+    record in the load answers to one config value.
     """
     return {
         "since": since, "until": until, "project_filter": project_filter,
@@ -273,6 +277,9 @@ def _keep_filters(
         # it, cached and freshly parsed alike.
         "accounts": accounts if accounts is not None
         else AccountTimeline(load_account_events()),
+        # The explicit Vibe declaration is read-time attribution too, so it
+        # also covers purged-log rows that a re-parse cannot reach.
+        "vibe_account_uuid": sources.vibe_account_uuid(),
     }
 
 
@@ -432,15 +439,15 @@ def _pricing_hash() -> str:
 
 
 def _rollup_fingerprint(
-    cutoff: datetime, orphans: set[str], events: list[dict],
+    cutoff: datetime, orphans: set[str], events: list[dict], vibe_account_uuid: str | None,
 ) -> str:
     """Digest of every input a stored rollup row froze an answer about.
 
     Any mismatch rebuilds, so a part missing here gives wrong numbers with no error.
-    The account log and the override rules are in it because both re-attribute
-    history at read time with no re-parse — the very thing a rollup would
-    otherwise hide. The orphan set is in it because a file being purged moves
-    it to the back of the dedup order, which can hand a duplicated message's
+    The account log, override rules and Vibe declaration are in it because all
+    three re-attribute history at read time with no re-parse — the very thing a
+    rollup would otherwise hide. The orphan set is in it because a file being
+    purged moves it to the back of the dedup order, which can hand a duplicated message's
     surviving copy a different project.
 
     The log goes in whole, tier columns included, so an event that changed only
@@ -458,6 +465,9 @@ def _rollup_fingerprint(
         # the load will actually apply, under a stub as much as in production.
         repr(cache_db.get_project_overrides()),
         repr(events),
+        # A rollup freezes the explicit Vibe attribution just as it freezes the
+        # Claude account log's answer.
+        repr(vibe_account_uuid),
         # Days are bucketed in local time, and the FX date in Oslo time; a
         # machine that moves zone re-buckets every day it has ever recorded.
         str(_local_tz()),
@@ -676,7 +686,7 @@ def _load_with_rollups(files: list[Path], live_paths: set[str]) -> list[UsageRec
     # it re-attributes history at read time, and the load stamps every record
     # from that same log.
     events = load_account_events()
-    fingerprint = _rollup_fingerprint(cutoff, orphans, events)
+    fingerprint = _rollup_fingerprint(cutoff, orphans, events, sources.vibe_account_uuid())
     if read_ccreport_rollup_fingerprint() != fingerprint:
         # Costs this run what the run before it cost — the files are already
         # parsed and saved, so the full load below is a pure cache read, and it
@@ -1925,12 +1935,41 @@ def cmd_push(args) -> None:
         )
         if result.unattributed:
             # Printed, because the alternative it replaces printed nothing: a
-            # record no account_events entry covers used to be sent under a
-            # placeholder account and turn up on the server as a third person.
+            # record no identity covers used to be sent under a placeholder
+            # account and turn up on the server as a third person.
             console.print(
                 f"  {result.unattributed} records without a known account were left here. "
                 "Use [bold]ccreport adopt[/bold] for older Claude history; "
                 "Other tools need a known account identity.",
+            )
+            if result.unattributed_vibe:
+                console.print(
+                    f"  {result.unattributed_vibe} of those are Mistral Vibe records. Set "
+                    "[bold]vibe_account_uuid[/bold] in ccreport.toml to the stable Mistral "
+                    "account ID for all retained Vibe history on this machine. Vibe pushes "
+                    "also need a shared [bold]vibe_dedup_key[/bold].",
+                )
+        if result.unattributed_turns:
+            console.print(
+                f"  {result.unattributed_turns} turns without a known account were left here; "
+                "their whole files stay pending. Use [bold]ccreport adopt[/bold] for older "
+                "Claude history.",
+            )
+        if result.unkeyed_vibe:
+            console.print(
+                f"  {result.unkeyed_vibe} Mistral Vibe records with a known account were "
+                "left here. Set [bold]vibe_dedup_key[/bold] in ccreport.toml to the same "
+                "non-empty secret on every machine whose copies should dedup, then run "
+                "[bold]ccreport server push[/bold] again; the whole file stays pending "
+                "until every record has a key.",
+            )
+        if result.unpriced_vibe:
+            models = ", ".join(repr(model) for model in result.unpriced_vibe_models)
+            console.print(
+                f"  {result.unpriced_vibe} Mistral Vibe records have no verified price for "
+                f"{models} and were left here; their whole files stay pending. Add verified "
+                "pricing for a named model, or correct the Vibe log's model evidence, then "
+                "run [bold]ccreport server push[/bold] again. No zero cost was stored.",
             )
         for path, detail in result.rejected:
             failed = True
@@ -2851,7 +2890,7 @@ def _archive_dedup_pass(files: list[Path], records_by_file: dict) -> dict:
     dedup key is a function of neither, and the archive stores the raw identity
     that both of them resolve at read time.
     """
-    filters = {
+    filters: dict[str, Any] = {
         "since": None, "until": None, "project_filter": None,
         "account_filter": None, "seen_keys": set(),
         "override": None, "accounts": None,

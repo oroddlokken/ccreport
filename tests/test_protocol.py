@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import io
 import json
+from email.message import Message
 
 import pytest
 import server_fixture as sf
@@ -123,6 +124,17 @@ class TestTheClientSide:
 
         monkeypatch.setattr(push.urllib.request, "urlopen", urlopen)
 
+    @staticmethod
+    def _422(monkeypatch, detail: list) -> None:
+        import urllib.error
+
+        body = io.BytesIO(json.dumps({"detail": detail}).encode())
+
+        def urlopen(*_a, **_kw):
+            raise urllib.error.HTTPError("u", 422, "Unprocessable", Message(), body)
+
+        monkeypatch.setattr(push.urllib.request, "urlopen", urlopen)
+
     def test_the_request_carries_this_builds_version(self, config, monkeypatch):
         sent: list[dict] = []
         self._reply(monkeypatch, {"protocol": protocol.PROTOCOL_VERSION}, sent)
@@ -156,13 +168,35 @@ class TestTheClientSide:
         body = io.BytesIO(json.dumps({"detail": "server speaks 1, client speaks 9"}).encode())
 
         def urlopen(*_a, **_kw):
-            raise urllib.error.HTTPError("u", 409, "Conflict", {}, body)  # type: ignore[arg-type]  # ty: ignore[invalid-argument-type]
+            raise urllib.error.HTTPError("u", 409, "Conflict", Message(), body)
 
         monkeypatch.setattr(push.urllib.request, "urlopen", urlopen)
         with pytest.raises(push.PushError) as caught:
             push.post_batch(config, {"label": "L", "files": []})
         assert caught.value.terminal is True
         assert "client speaks 9" in str(caught.value)
+
+    def test_an_old_servers_vibe_source_refusal_is_terminal(self, config, monkeypatch):
+        self._422(monkeypatch, [{
+            "loc": ["body", "files", 0, "records", 0, "source"], "type": "literal_error",
+        }])
+        batch = {"label": "L", "files": [{"records": [{"source": "vibe"}]}]}
+        with pytest.raises(push.PushError) as caught:
+            push.post_batch(config, batch)
+        assert caught.value.terminal is True
+        assert f"protocol {protocol.VIBE_SOURCES_PROTOCOL} or newer" in str(caught.value)
+
+    def test_a_vibe_token_validation_refusal_is_not_a_version_error(
+        self, config, monkeypatch,
+    ):
+        self._422(monkeypatch, [{
+            "loc": ["body", "files", 0, "records", 0, "output_tokens"], "type": "value_error",
+        }])
+        batch = {"label": "L", "files": [{"records": [{"source": "vibe"}]}]}
+        with pytest.raises(push.PushError) as caught:
+            push.post_batch(config, batch)
+        assert caught.value.terminal is False
+        assert "422" in str(caught.value)
 
 
 class TestTheCommands:

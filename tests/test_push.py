@@ -276,8 +276,12 @@ class TestPayload:
         assert built.files == []
         assert built.unattributed == 1
 
-    def test_a_file_the_log_covers_in_part_sends_that_part(self, tmp_path):
-        """The covered records are real spend and go; the rest wait for a claim."""
+    def test_a_file_the_log_covers_in_part_is_withheld_whole(self, tmp_path):
+        """One uncovered record keeps the whole file local, including its turns.
+
+        Offering the covered subset could erase stored rows and move the
+        watermark past the records still waiting for a claim.
+        """
         _cached_file(records=[
             {"mid": "m1", "model": "claude-haiku-4-5", "ts": TS, "sid": "s",
              "project": "p", "cwd": None, "repo": None, "dk": "d1", "cost": None,
@@ -298,8 +302,8 @@ class TestPayload:
         built = push.build_files(conn, [("/p/a.jsonl", 1, 100)], timeline, None)
         conn.close()
         assert built.unattributed == 1
-        assert [rec["mid"] for rec in built.files[0]["records"]] == ["m2"]
-        assert built.files[0]["records"][0]["account_uuid"] == "u-work"
+        assert built.files == []
+        assert built.withheld_paths == frozenset({"/p/a.jsonl"})
 
     def test_no_payload_field_carries_a_placeholder_account(self, tmp_path):
         """The three builders answer one rule, so none can drift back to one."""
@@ -357,7 +361,7 @@ class TestPayload:
             "account_uuid": "u-acct",
         }]
 
-    def test_a_turn_no_account_covers_is_left_here(self, tmp_path):
+    def test_a_turn_no_account_covers_withholds_the_whole_file(self, tmp_path):
         from ccreport.accounts import AccountTimeline
         from ccreport.scan import Turn
 
@@ -376,7 +380,10 @@ class TestPayload:
             conn, [("/p/a.jsonl", 1, 100)], AccountTimeline(cache_db.load_account_events()), None,
         )
         conn.close()
-        assert [t["uuid"] for t in built.files[0]["turns"]] == ["late"]
+        assert built.files == []
+        assert built.withheld_paths == frozenset({"/p/a.jsonl"})
+        assert built.unattributed == 0
+        assert built.unattributed_turns == 1
 
     def test_the_batch_never_names_its_machine(self, tmp_path):
         """The server takes that from the token."""
@@ -390,7 +397,7 @@ class TestPayload:
 
 
 class TestPushOutput:
-    """What `ccreport server push` prints for records it could not attribute."""
+    """What `ccreport server push` prints for records it leaves local."""
 
     def _run(self, monkeypatch, result):
         from types import SimpleNamespace
@@ -413,6 +420,55 @@ class TestPushOutput:
         assert "7 records without a known account" in out
         assert "Other tools need a known account identity" in out
         assert "ccreport adopt" in out
+
+    def test_turns_left_here_name_the_claim_and_the_pending_file(
+        self, monkeypatch, capsys,
+    ):
+        self._run(monkeypatch, push.PushResult(
+            server="https://ccr.example.net", unattributed_turns=2,
+        ))
+        out = capsys.readouterr().out
+        assert "2 turns without a known account" in out
+        assert "whole files stay pending" in out
+        assert "ccreport adopt" in out
+
+    def test_unidentified_vibe_records_name_their_declaration(self, monkeypatch, capsys):
+        self._run(monkeypatch, push.PushResult(
+            server="https://ccr.example.net", accepted=["/p/a.jsonl"], records=4,
+            unattributed=7, unattributed_vibe=7,
+        ))
+        out = capsys.readouterr().out
+        assert "7 of those are Mistral Vibe records" in out
+        assert "vibe_account_uuid" in out
+        assert "ccreport.toml" in out
+
+    def test_vibe_records_without_a_dedup_key_name_the_shared_setting(
+        self, monkeypatch, capsys,
+    ):
+        self._run(monkeypatch, push.PushResult(
+            server="https://ccr.example.net", accepted=["/p/a.jsonl"], records=4,
+            unkeyed_vibe=3,
+        ))
+        out = capsys.readouterr().out
+        assert "3 Mistral Vibe records with a known account" in out
+        assert "vibe_dedup_key" in out
+        assert "same non-empty secret" in out
+        assert "ccreport server push again" in out
+        assert "whole file stays pending" in out
+        assert "without a known account" not in out
+
+    def test_unpriced_vibe_records_name_the_models_and_the_pending_files(
+        self, monkeypatch, capsys,
+    ):
+        self._run(monkeypatch, push.PushResult(
+            server="https://ccr.example.net", accepted=["/p/a.jsonl"], records=4,
+            unpriced_vibe=3, unpriced_vibe_models=("unknown",),
+        ))
+        out = capsys.readouterr().out
+        assert "3 Mistral Vibe records have no verified price for 'unknown'" in out
+        assert "whole files stay pending" in out
+        assert "ccreport server push" in out
+        assert "No zero cost was stored" in out
 
     def test_a_fully_attributed_run_says_nothing_about_it(self, monkeypatch, capsys):
         """A zero on every push would read as a broken feature."""
@@ -646,6 +702,29 @@ class TestAgainstAServer:
         assert [(t["uuid"], t["duration_ms"], t["account_uuid"]) for t in turns] == [
             ("t1", 30_000, "u-acct"),
         ]
+
+    def test_a_turn_without_an_account_is_reported_and_withholds_the_file(self, wired):
+        from ccreport.scan import Turn
+
+        app, _client, config = wired
+        path = "/p/a.jsonl"
+        cache_db.save_ccreport_files(
+            [(path, 1, 100, [{
+                "mid": "msg_1", "model": "claude-sonnet-4-5-20250929", "ts": TS,
+                "sid": "sess-1", "project": "ccr-projA", "cwd": None, "repo": None,
+                "dk": "msg_1:req_1", "cost": None, "t": [1000, 200, 5000, 30000],
+            }])],
+            turns={path: [Turn(
+                uuid="early", ts=TS - 90_000, sid="sess-1",
+                model="claude-sonnet-4-5-20250929", duration_ms=30_000,
+            )]},
+        )
+        result = push.push_to(config)
+        assert result.accepted == []
+        assert result.unattributed == 0
+        assert result.unattributed_turns == 1
+        assert cache_db.load_push_state(config.url) == {}
+        assert sf.stored(app, "laptop-1", path) == []
 
     def test_a_second_push_of_the_same_file_sends_nothing(self, wired):
         _app, _client, config = wired

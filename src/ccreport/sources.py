@@ -6,13 +6,16 @@ import sys
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal
 
 if TYPE_CHECKING:
     from ccreport.aggregate import UsageRecord
     from ccreport.project_identity import CwdResolver
 
-TOOL_NAMES = ("claude", "codex", "opencode", "vibe")
+ToolName = Literal["claude", "codex", "opencode", "vibe"]
+"""The source names accepted on the wire and by the report filters."""
+
+TOOL_NAMES: tuple[ToolName, ...] = ("claude", "codex", "opencode", "vibe")
 TOOL_LABELS = {
     "claude": "Claude Code", "codex": "Codex", "opencode": "OpenCode", "vibe": "Mistral Vibe",
 }
@@ -72,6 +75,52 @@ def parse_sources(names: Iterable[object], origin: str) -> frozenset[str]:
             print(f"warning: {origin}: unknown source {name!r}, expected one of "
                   f"{', '.join(TOOL_NAMES)}", file=sys.stderr)
     return frozenset(enabled)
+
+
+def _vibe_string_setting(name: str) -> str | None:
+    """One top-level Vibe string setting, or None when it is absent or invalid."""
+    import tomllib
+
+    from ccreport import project_identity
+
+    path = project_identity.CONFIG_PATH
+    try:
+        with open(path, "rb") as f:
+            raw = tomllib.load(f).get(name)
+    except FileNotFoundError:
+        return None
+    except (tomllib.TOMLDecodeError, OSError):
+        # project_identity.repo_roots already warns about this file.
+        return None
+    if raw is None:
+        return None
+    if not isinstance(raw, str) or not raw.strip():
+        print(f"warning: {path}: {name} must be a non-empty string; ignoring it",
+              file=sys.stderr)
+        return None
+    return raw.strip()
+
+
+def vibe_account_uuid() -> str | None:
+    """The explicit Vibe account declaration in ccreport.toml, if one is valid.
+
+    Vibe's logs name no historical billing account. A declaration is the
+    user's attestation that one stable Mistral account ID covers all retained
+    Vibe history on this machine; it is never inferred from a current login or
+    from Claude's account log. A missing or invalid value leaves Vibe records
+    unidentified rather than guessing one.
+    """
+    return _vibe_string_setting("vibe_account_uuid")
+
+
+def vibe_dedup_key() -> str | None:
+    """The shared secret for Vibe's wire dedup keys, if one is valid.
+
+    The same value must be configured on every machine whose copies of a call
+    should dedup. It is separate from push tokens and the redaction salt: those
+    are per machine or per server and would give copies different keys.
+    """
+    return _vibe_string_setting("vibe_dedup_key")
 
 
 def enabled_sources() -> frozenset[str]:

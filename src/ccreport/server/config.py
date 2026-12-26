@@ -87,9 +87,9 @@ def enabled_sources() -> frozenset[str]:
     """The tools CCREPORT_SERVER_SOURCES switches on, or every tool where it is unset.
 
     Comma- or space-separated, like CCREPORT_SERVER_NETWORKS, and Claude Code is
-    always among them. Ingest skips a record of any other tool and acknowledges
-    its file all the same, so a client that still sends one is not left
-    retrying it; the reports leave out the rows already stored, which stay in
+    always among them. Ingest skips a whole file with any record of another
+    tool and acknowledges it all the same, so a client that still sends one is
+    not left retrying it; the reports leave out the rows already stored, which stay in
     the table for the day the name is put back.
 
     Its own function rather than only a ServerConfig field because the readers

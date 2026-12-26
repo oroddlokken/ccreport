@@ -8,11 +8,10 @@ anywhere — which a report is not.
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Literal
 
 from fastapi import APIRouter, HTTPException, Query, Request
 
-from ccreport import aggregate
+from ccreport import aggregate, sources
 from ccreport.server import reports
 
 router = APIRouter(prefix="/v1/report", tags=["report"])
@@ -42,7 +41,7 @@ def report(
     project: str | None = Query(default=None),
     account: str | None = Query(default=None),
     machine: str | None = Query(default=None),
-    tool: Literal["claude", "codex"] | None = Query(default=None),
+    tool: sources.ToolName | None = Query(default=None),
     limit: int | None = Query(default=None),
     breakdown: bool = Query(default=False),
 ) -> dict:

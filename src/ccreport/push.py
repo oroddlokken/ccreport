@@ -17,6 +17,8 @@ a long-held lock on cache.db is what would make it.
 from __future__ import annotations
 
 import hashlib
+import hmac
+import http.client
 import ipaddress
 import json
 import os
@@ -33,7 +35,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, NamedTuple
 
-from ccreport import protocol, sources, tier_timeline
+from ccreport import pricing, protocol, sources, tier_timeline
 
 CONFIG_PATH = Path.home() / ".config" / "ccreport" / "push.toml"
 
@@ -131,13 +133,13 @@ class PushResult:
     extra: int = 0
     """Extra-usage readings stored, counted apart for the same reason."""
     unattributed: int = 0
-    """Records this run left out because no account_events entry covers them.
+    """Records this run left out because no account identity covers them.
 
     Reported rather than counted as sent: the spend is real and stays on this
-    machine, and `ccreport adopt` is what claims it. A file whose records are
-    all uncovered is not offered at all, so nothing here has moved a watermark
-    — but a file that mixed the two has, and its uncovered records need a
-    `--full` push once the claim exists."""
+    machine. Claude's pre-capture history needs `ccreport adopt`; Vibe needs
+    its explicit declaration. A file with any uncovered record or turn is
+    withheld whole, so no partial watermark moves; once the claim exists, the
+    next push offers the whole file."""
     pulled: int = 0
     """Contributing machines the reply named. Zero on a plain push, which asks
     for no remainder, and on a machine signed in to no account at all."""
@@ -150,6 +152,22 @@ class PushResult:
 
     Set instead of anything else: a machine outside its allowed networks sends
     no request and records no watermark, and `ccreport push` prints this and says why nothing was sent."""
+    unattributed_vibe: int = 0
+    """How many of *unattributed* are Vibe records missing `vibe_account_uuid`."""
+    unkeyed_vibe: int = 0
+    """Vibe records with an account but no usable `vibe_dedup_key` identity.
+
+    These are left local too, but are not counted as account-less. The key is
+    shared by machines whose copies should dedup; a missing key must not turn
+    into a null wire key that double-counts every copy. Their whole file stays
+    pending, so setting the key afterwards lets the next push offer it whole.
+    """
+    unattributed_turns: int = 0
+    """Turns no account identity covers, whose whole files stay pending."""
+    unpriced_vibe: int = 0
+    """Vibe records whose model has no verified price, whose files stay pending."""
+    unpriced_vibe_models: tuple[str, ...] = ()
+    """The models behind *unpriced_vibe*, sorted and named for the push output."""
 
     @property
     def ok(self) -> bool:
@@ -487,13 +505,12 @@ them, and those files are closed. Changing this re-sends every file once with
 """
 """What redact() leaves of an unallowed record, as a value policy_hash moves on.
 
-The salt no longer changes when the redaction does — nothing derives from it
-since the pseudonyms went — so this string is the only thing that can force the
-re-push a shape change needs. Change what redact() strips, change this — when
-the change reaches a record a server already has. The thread_id null-out did
-not: the field arrived with the Codex and OpenCode records, which no server had
-seen under the old shape, so no pushed byte moved and a bump here would have
-cost every connected machine its whole corpus for nothing.
+Change what redact() strips, change this — when the change reaches a record a
+server already has. The thread_id null-out did not: the field arrived with the
+Codex and OpenCode records, which no server had seen under the old shape.
+Vibe's keyed dedup shape did not either: protocol 7 rejected every Vibe record.
+In both cases no pushed byte moved, and a bump here would have cost every
+connected machine its whole corpus for nothing.
 """
 
 
@@ -508,7 +525,85 @@ def names_project(server: ServerConfig, project: str | None) -> bool:
     return project not in server.exclude and (not server.restricted or project in server.allow)
 
 
-def redact(rec: dict, server: ServerConfig) -> dict:
+_VIBE_HMAC_PREFIX = "vibe-hmac-v1:"
+_VIBE_KEY_UNSET = object()
+"""Distinguishes an omitted key argument from a captured setting of None."""
+
+
+def _valid_vibe_wire_key(value: object) -> bool:
+    """Whether *value* is exactly one supported Vibe wire dedup key."""
+    if not isinstance(value, str) or not value.startswith(_VIBE_HMAC_PREFIX):
+        return False
+    namespace, separator, digest = value[len(_VIBE_HMAC_PREFIX):].partition(":")
+    return bool(
+        separator and namespace in {"history", "hook"} and len(digest) == 64
+        and all(char in "0123456789abcdef" for char in digest)
+    )
+
+
+def _vibe_dedup(rec: dict, key: object = _VIBE_KEY_UNSET, *, preserve: bool = True) -> str | None:
+    """A keyed Vibe wire identity from the stored session and call IDs.
+
+    Journal records use their completion action ID; hook records use the
+    collector's append-only post line. The session ID qualifies both, so equal
+    content in different sessions or equal timestamps and token counts in
+    different calls do not collapse. The dedicated shared key is what makes
+    the resulting pseudonym difficult to guess; it is not a push token or the
+    redaction salt. With `preserve`, a valid existing key is returned unchanged
+    so redaction cannot hash it a second time. Payload construction sets that
+    false: a wire key is not a substitute for the raw cached identity.
+
+    An omitted *key* reads the config for direct callers; an explicit None is
+    a captured missing setting and does not read it again. None means the
+    record has no usable stored identity or no configured key; the payload
+    builder leaves that record local rather than sending a row that cannot
+    dedup safely.
+    """
+    if key is _VIBE_KEY_UNSET:
+        key = sources.vibe_dedup_key()
+    if not isinstance(key, str) or not key.strip():
+        return None
+    raw = rec.get("dk")
+    if not isinstance(raw, str) or not raw:
+        return None
+    if raw.startswith(_VIBE_HMAC_PREFIX):
+        return raw if preserve and _valid_vibe_wire_key(raw) else None
+    sid = rec.get("sid")
+    if not isinstance(sid, str) or not sid or "\0" in sid:
+        return None
+    history_mark = f"vibe-history:{sid}:"
+    hook_mark = f"vibe:{sid}:"
+    if raw.startswith(history_mark):
+        namespace = "history"
+        call_id = raw[len(history_mark):]
+        if ":" in call_id:
+            return None
+    elif raw.startswith(hook_mark):
+        namespace = "hook"
+        call_id = raw[len(hook_mark):]
+        if not call_id.isdecimal():
+            return None
+        try:
+            positive = int(call_id) > 0
+        except ValueError:
+            # Python limits decimal conversion digits; an absurd collector
+            # line is not a usable identity either.
+            return None
+        if not positive:
+            return None
+    else:
+        return None
+    if not call_id or "\0" in call_id:
+        return None
+    try:
+        material = f"ccreport\0vibe-dedup-v1\0{namespace}\0{sid}\0{call_id}".encode()
+        digest = hmac.new(key.strip().encode(), material, hashlib.sha256).hexdigest()
+    except UnicodeEncodeError:
+        return None
+    return f"{_VIBE_HMAC_PREFIX}{namespace}:{digest}"
+
+
+def redact(rec: dict, server: ServerConfig, vibe_dedup_key: object = _VIBE_KEY_UNSET) -> dict:
     """Strip a record's identity unless its project is named on this server.
 
     `names_project` decides which; `ccreport wrapped --as` asks it the same
@@ -516,7 +611,13 @@ def redact(rec: dict, server: ServerConfig) -> dict:
 
     What survives is everything the money is made of: model, timestamps and
     token counts. What goes is project, cwd, repo and session id, all four to
-    nothing at all.
+    nothing at all, plus an external record's thread ID. Vibe's message ID also
+    names its session, so that field becomes null. Its dedup key is the keyed
+    pseudonym derived before redaction; the raw session and call IDs are not
+    sent in that field. `vibe_dedup_key` is the setting captured at the start of
+    the push, so a config edit during the run cannot change the wire identity.
+    An omitted argument reads the config for direct callers; explicit None does
+    not.
 
     A pseudonym per project would let the server draw a row each, and a row per
     private project is the count and the shape of the work — which is the thing
@@ -529,6 +630,11 @@ def redact(rec: dict, server: ServerConfig) -> dict:
     stripped = {**rec, "project": None, "cwd": None, "repo": None, "sid": None}
     if "thread_id" in stripped:
         stripped["thread_id"] = None
+    if stripped.get("source") == "vibe":
+        # No server accepted Vibe under the old shape, so this Vibe-only change
+        # needs no global REDACTION_SHAPE bump or corpus re-push.
+        stripped["mid"] = None
+        stripped["dk"] = _vibe_dedup(rec, vibe_dedup_key)
     return stripped
 
 
@@ -547,7 +653,11 @@ def policy_hash(server: ServerConfig, override_rules: object = "") -> str:
     moves nothing else here, so without it the rows a previous shape wrote would
     stand on the server until their files changed, which they never will.
     RECORD_SHAPE is the same argument for a field that changes what the server
-    prices a record at.
+    prices a record at. `vibe_account_uuid` is deliberately not here: changing
+    that declaration needs the documented `--full` push. `vibe_dedup_key` is
+    not here either: it is write-once for a server's Vibe history, because a
+    full push replaces only this machine's rows and cannot rotate other
+    machines' old keys.
 
     *exclude* is in it on the same terms as *allow*, behind a separator rather
     than concatenated: a project moved from one list to the other changes what
@@ -753,26 +863,53 @@ def _attribution(timeline, when: datetime) -> dict | None:
     return {"account_uuid": uuid, "account_label": timeline.label_at(when)}
 
 
-def _payload_record(rec: dict, timeline, override) -> dict | None:
+def _vibe_account_fields(rec: dict, declaration: str | None) -> dict | None:
+    """The account fields for a Vibe row, without consulting Claude's timeline."""
+    uuid = declaration if declaration is not None else rec.get("account_uuid")
+    if not uuid:
+        return None
+    return {"account_uuid": uuid, "account_label": f"{uuid} ({sources.tool_label('vibe')})"}
+
+
+def _payload_record(
+    rec: dict, timeline, override, vibe_account_uuid: str | None = None,
+    vibe_dedup_key: object = _VIBE_KEY_UNSET,
+) -> dict | None:
     """One cached record as the object the ingest endpoint accepts, or None.
 
-    Two things are resolved here rather than on the server. The account, from
-    the change log, because a session log names none and the server has no copy
-    of this machine's. The project name, through this machine's own override
-    rules, because the server has none and treats what arrives as final.
+    The account and project name are resolved here rather than on the server. A
+    Claude account comes from the change log, another tool's account from its
+    stored UUID, and Vibe's from that UUID or the explicit declaration passed by
+    `build_files`. The project name goes through this machine's override rules,
+    because the server has none and treats what arrives as final. Vibe's dedup
+    key is the keyed pseudonym of its stored session and call identity, so open
+    and redacted copies still dedup across machines sharing that key.
 
-    None where the change log covers neither — see _attribution.
+    None where no account covers the record, where Vibe has no usable keyed
+    identity, or where its model has no verified price — see _attribution for
+    Claude. An unpriceable record stays local rather than reaching the server's
+    whole-file pricing refusal.
     """
     when = datetime.fromtimestamp(rec["ts"], tz=UTC)
     source = rec.get("source", "claude")
-    if source != "claude":
+    if source == "vibe":
+        account = _vibe_account_fields(rec, vibe_account_uuid)
+    elif source != "claude":
         uuid = rec.get("account_uuid")
-        label = "ChatGPT" if source == "codex" else source
+        label = "ChatGPT" if source == "codex" else sources.tool_label(source)
         account = {"account_uuid": uuid, "account_label": f"{uuid} ({label})"} if uuid else None
     else:
         account = _attribution(timeline, when)
     if account is None:
         return None
+    if source == "vibe":
+        dk = _vibe_dedup(rec, vibe_dedup_key, preserve=False)
+        if dk is None:
+            return None
+        if not pricing.has_pricing(rec["model"], when, source=source):
+            return None
+    else:
+        dk = rec["dk"]
     local = when.astimezone()
     offset = local.utcoffset()
     project = rec["project"]
@@ -787,7 +924,7 @@ def _payload_record(rec: dict, timeline, override) -> dict | None:
         "project": project,
         "cwd": rec["cwd"],
         "repo": rec["repo"],
-        "dk": rec["dk"],
+        "dk": dk,
         # Only what the session log itself had. Everything else the server
         # prices, so a machine that has not pulled cannot write wrong money.
         "cost": rec["cost"],
@@ -845,25 +982,78 @@ class Built(NamedTuple):
 
     files: list[dict]
     unattributed: int
+    unattributed_vibe: int = 0
+    unkeyed_vibe: int = 0
+    withheld_paths: frozenset[str] = frozenset()
+    """Whole files left unoffered because a record or turn lacked identity, a key or a price.
+
+    Empty files with no withheld rows are not included. No partial file is
+    offered: the server replaces a file's records and turns as one unit.
+    """
+    unattributed_turns: int = 0
+    """Turns omitted for want of an account, counted separately from records."""
+    unpriced_vibe: int = 0
+    """Vibe records omitted because their model has no verified price."""
+    unpriced_vibe_models: tuple[str, ...] = ()
+    """The models behind *unpriced_vibe*, sorted and named for the push output."""
 
 
 def build_files(
     conn: sqlite3.Connection, pending: list[tuple[str, int, int]], timeline, override,
+    *, vibe_settings: tuple[str | None, str | None] | None = None,
 ) -> Built:
     """The file objects a batch contains, whole files only, and the records dropped.
 
-    A file whose every record is unattributed is left out of the batch rather
-    than offered empty. The server replaces what it has for a (machine, path)
-    pair, so an emptied file erases rows it may be the only copy of, and a file
-    that is never offered keeps its watermark and will be offered again.
+    A file is left out whole when any record or turn has no account, when a
+    Vibe record has no usable dedup identity, or when a Vibe model has no
+    verified price. The server replaces what it has for a (machine, path) pair,
+    so offering a subset could erase rows and move the watermark past records
+    that are still local. `vibe_settings` is the account/key pair captured by the caller; the
+    default reads both once here.
     """
     files = []
     unattributed = 0
+    unattributed_vibe = 0
+    unkeyed_vibe = 0
+    unattributed_turns = 0
+    unpriced_vibe = 0
+    unpriced_models: set[str] = set()
+    withheld_paths: set[str] = set()
+    if vibe_settings is None:
+        vibe_settings = (sources.vibe_account_uuid(), sources.vibe_dedup_key())
+    vibe_account_uuid, vibe_dedup_key = vibe_settings
     for path, mtime_ns, size in pending:
         cached = _records_for(conn, path)
-        records = [_payload_record(rec, timeline, override) for rec in cached]
+        records = [
+            _payload_record(rec, timeline, override, vibe_account_uuid, vibe_dedup_key)
+            for rec in cached
+        ]
         kept = [rec for rec in records if rec is not None]
-        unattributed += len(records) - len(kept)
+        withheld = False
+        for rec, payload in zip(cached, records, strict=True):
+            if payload is not None:
+                continue
+            withheld = True
+            if rec.get("source", "claude") != "vibe":
+                unattributed += 1
+            elif _vibe_account_fields(rec, vibe_account_uuid) is None:
+                unattributed += 1
+                unattributed_vibe += 1
+            elif _vibe_dedup(rec, vibe_dedup_key, preserve=False) is None:
+                unkeyed_vibe += 1
+            else:
+                # Account and key are present, so price is the remaining reason
+                # _payload_record left this Vibe row out.
+                unpriced_vibe += 1
+                unpriced_models.add(rec["model"])
+        turn_rows = _turns_for(conn, path)
+        turns = _payload_turns(turn_rows, timeline)
+        if len(turns) != len(turn_rows):
+            withheld = True
+            unattributed_turns += len(turn_rows) - len(turns)
+        if withheld:
+            withheld_paths.add(path)
+            continue
         if not kept:
             continue
         files.append({
@@ -871,9 +1061,12 @@ def build_files(
             "mtime_ns": mtime_ns,
             "size": size,
             "records": kept,
-            "turns": _payload_turns(_turns_for(conn, path), timeline),
+            "turns": turns,
         })
-    return Built(files, unattributed)
+    return Built(
+        files, unattributed, unattributed_vibe, unkeyed_vibe, frozenset(withheld_paths),
+        unattributed_turns, unpriced_vibe, tuple(sorted(unpriced_models)),
+    )
 
 
 SAMPLES_PER_BATCH = 2000
@@ -995,10 +1188,11 @@ def post_batch(server: ServerConfig, batch: dict) -> dict:
     """Send one batch and return the server's verdict.
 
     Raises:
-        PushError: the request failed. A 401 and a 409 are terminal — a revoked
-            token and a server too old to read this build are both settled until
-            somebody acts, and retrying either every interval forever is how a
-            revoked laptop keeps retrying for a week.
+        PushError: the request failed. A 401, a 409 and an old server's Vibe
+            source refusal are terminal — a revoked token and a server too old
+            to read this build are both settled until somebody acts, and
+            retrying either every interval forever is how a revoked laptop keeps
+            retrying for a week.
     """
     body = json.dumps({
         **batch,
@@ -1017,8 +1211,9 @@ def post_batch(server: ServerConfig, batch: dict) -> dict:
         with urllib.request.urlopen(request, timeout=REQUEST_TIMEOUT_S) as resp:  # noqa: S310
             reply = json.loads(resp.read())
     except urllib.error.HTTPError as exc:
-        terminal = exc.code in (401, 409)
-        reason = _refusal(exc)
+        vibe_refusal = _vibe_source_refusal(exc, batch)
+        terminal = exc.code in (401, 409) or vibe_refusal is not None
+        reason = vibe_refusal or _refusal(exc)
         raise PushError(f"{server.url}: {reason}", terminal=terminal) from exc
     except (urllib.error.URLError, TimeoutError, OSError) as exc:
         raise PushError(f"{server.url}: {exc}") from exc
@@ -1031,6 +1226,36 @@ def post_batch(server: ServerConfig, batch: dict) -> dict:
     if theirs < protocol.PROTOCOL_VERSION:
         raise PushError(f"{server.url}: {protocol.describe(theirs)}", terminal=True)
     return reply
+
+
+def _vibe_source_refusal(exc: urllib.error.HTTPError, batch: dict) -> str | None:
+    """The update instruction when an old server rejects Vibe's source value.
+
+    A protocol-7 server validates the nested source field before its protocol
+    check, so it answers 422 rather than the usual 409. Only that validation
+    error is terminal here; an invalid token count keeps the ordinary retry
+    behavior.
+    """
+    if exc.code != 422 or not any(
+        rec.get("source") == "vibe"
+        for item in batch.get("files", [])
+        for rec in item.get("records", [])
+    ):
+        return None
+    try:
+        payload = json.loads(exc.read())
+    except (http.client.HTTPException, OSError, TypeError, ValueError):
+        return None
+    detail = payload.get("detail") if isinstance(payload, dict) else None
+    if not isinstance(detail, list) or not any(
+        isinstance(error, dict)
+        and isinstance(error.get("loc"), list)
+        and error["loc"][-1:] == ["source"]
+        for error in detail
+    ):
+        return None
+    return (f"the server refused Vibe records; update it to protocol "
+            f"{protocol.VIBE_SOURCES_PROTOCOL} or newer")
 
 
 def _refusal(exc: urllib.error.HTTPError) -> str:
@@ -1264,17 +1489,33 @@ def push_to(server: ServerConfig, *, full: bool = False, db_path: Path | None = 
         samples_at = cache_db.read_push_samples_at(server.url)
         extra_at = cache_db.read_push_extra_at(server.url)
         pending = changed_files(conn, watermark)
-        files, unattributed = build_files(conn, pending, timeline, override)
+        vibe_settings = (sources.vibe_account_uuid(), sources.vibe_dedup_key())
+        built = build_files(conn, pending, timeline, override, vibe_settings=vibe_settings)
+        files = built.files
         samples = build_samples(conn, timeline, samples_at)
         extra = build_extra(conn, timeline, extra_at)
     finally:
         conn.close()
     for item in files:
-        item["records"] = [redact(rec, server) for rec in item["records"]]
+        records = [redact(rec, server, vibe_settings[1]) for rec in item["records"]]
+        if any(
+            rec.get("source") == "vibe" and not _valid_vibe_wire_key(rec.get("dk"))
+            for rec in records
+        ):
+            raise PushError(
+                f"{server.url}: a Vibe record has no valid dedup key after redaction; "
+                "no files were sent",
+            )
+        item["records"] = records
         if replace:
             item["replace"] = True
-
-    result = PushResult(server=server.url, unattributed=unattributed)
+    result = PushResult(
+        server=server.url, unattributed=built.unattributed,
+        unattributed_vibe=built.unattributed_vibe, unkeyed_vibe=built.unkeyed_vibe,
+        unattributed_turns=built.unattributed_turns,
+        unpriced_vibe=built.unpriced_vibe,
+        unpriced_vibe_models=built.unpriced_vibe_models,
+    )
     sent_samples_at = samples_at
     sent_extra_at = extra_at
     batches: list[dict[str, Any]] = pack_batches(files, server.label, server.max_body) + pack_samples(
@@ -1289,6 +1530,7 @@ def push_to(server: ServerConfig, *, full: bool = False, db_path: Path | None = 
             batches = [{"label": server.label, "files": []}]
         batches[-1]["pull"] = {"account_uuid": account_uuid}
     pulled_at = time.time()
+    retry_paths: set[str] = set()
     for batch in batches:
         reply = post_batch(server, batch)
         result.samples += reply.get("samples") or 0
@@ -1303,7 +1545,18 @@ def push_to(server: ServerConfig, *, full: bool = False, db_path: Path | None = 
             path = entry["path"]
             status = entry.get("status")
             if status == "rejected":
+                retry_paths.add(path)
                 result.rejected.append((path, entry.get("detail") or ""))
+                continue
+            if status == "skipped" and replace and not entry.get("detail"):
+                # A detail-less replacement skip reads as unchanged and has not
+                # stored the new bytes. Leave both the watermark and the
+                # replacement stamp pending so the next run offers it with
+                # `replace` again. A skip with detail is source policy: the
+                # server deliberately left the file out, and acknowledging it
+                # avoids resending that refusal forever.
+                retry_paths.add(path)
+                result.skipped.append(path)
                 continue
             (result.accepted if status == "accepted" else result.skipped).append(path)
             result.records += entry.get("records") or 0
@@ -1321,8 +1574,11 @@ def push_to(server: ServerConfig, *, full: bool = False, db_path: Path | None = 
         cache_db.write_push_samples_at(server.url, sent_samples_at)
         cache_db.write_push_extra_at(server.url, sent_extra_at)
 
-    if replace:
+    if replace and not built.withheld_paths and not retry_paths:
         # Last, because it is what says the re-push has no batches left to stamp.
+        # Withheld, rejected and detail-less fingerprint-skipped files are still
+        # pending: keeping the stamp makes their next offer replace the old fingerprint
+        # instead of reading as unchanged.
         cache_db.write_push_replacing(server.url, False)
     return result
 

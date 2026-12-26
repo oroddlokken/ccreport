@@ -4637,11 +4637,11 @@ def write_push_exclude(server_url: str, exclude: Iterable[str]) -> None:
 def read_push_replacing(server_url: str) -> bool:
     """Whether a re-push that must overwrite matching fingerprints is unfinished.
 
-    Set when a policy change clears the watermark, cleared when the last batch
-    of that run comes back. In between it is what tells a resumed run to keep
-    stamping `replace`: the policy is already stored by then, so without it the
-    remaining files would go out as an ordinary push and the server would skip
-    every one whose fingerprint had not moved.
+    Set when a policy change clears the watermark, cleared only when no pending
+    file was withheld, rejected or skipped as an unchanged fingerprint. In
+    between it is what tells a resumed run to keep stamping `replace`: the policy is already stored by
+    then, so without it the remaining files would go out as an ordinary push and
+    the server would skip every one whose fingerprint had not moved.
     """
     conn = get_connection()
     return _get_meta(conn, _push_meta_key("replacing", server_url)) == "1"

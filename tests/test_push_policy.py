@@ -108,8 +108,8 @@ class TestRedaction:
         two = push.redact(_record(project="two"), _server())
         assert one["project"] is two["project"] is None
 
-    def test_the_salt_no_longer_changes_what_is_sent(self):
-        """Nothing derives from it now; REDACTION_SHAPE is what moves the policy."""
+    def test_the_salt_does_not_change_claude_redaction(self):
+        """Claude derives nothing from it; Vibe's redacted IDs do."""
         mine = push.redact(_record(), _server())
         theirs = push.redact(_record(), _server(salt="other"))
         assert mine == theirs
@@ -1234,8 +1234,9 @@ class TestExcludeInThePolicyHash:
         RECORD_SHAPE on purpose: a bump to either re-pushes every machine's
         whole corpus, so it has to be a deliberate edit here as well. The
         thread_id null-out did not need one -- no server had a record with
-        the field under the old shape. RECORD_SHAPE's arrival did, to re-price
-        stored rows with fast mode and 1-hour writes.
+        the field under the old shape. Vibe's content key needed none either:
+        protocol 7 rejected every Vibe record. RECORD_SHAPE's arrival did, to
+        re-price stored rows with fast mode and 1-hour writes.
         """
         assert push.REDACTION_SHAPE == "null-identity"
         assert push.RECORD_SHAPE == "fast-1h-writes"

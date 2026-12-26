@@ -11,7 +11,8 @@ Bump PROTOCOL_VERSION when, and only when, the bytes on the wire change:
 - a new section on the ingest request or response (`samples`, `extra`, `pull`
   were three such changes, `pull.tiers` a fourth, a file's `turns` beside
   its records' `req_start`/`req_end` the fifth, a record's `fast` and
-  `cache_create_1h` the sixth, and a pulled day row's model the seventh)
+  `cache_create_1h` the sixth, a pulled day row's model the seventh, and a new
+  ingest `source` value the eighth)
 - a field renamed, retyped, or given a new meaning
 - a response key a client reads
 
@@ -27,7 +28,10 @@ can both reach has to cost neither of them an import.
 
 from __future__ import annotations
 
-PROTOCOL_VERSION = 7
+VIBE_SOURCES_PROTOCOL = 8
+"""The first protocol whose ingest schema accepts `source = "vibe"`."""
+
+PROTOCOL_VERSION = VIBE_SOURCES_PROTOCOL
 """What this build speaks. See the bump rule above."""
 
 PRE_VERSIONING = 0

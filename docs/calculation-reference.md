@@ -1857,7 +1857,9 @@ the log's line order, and the server never receives the log. Each file object al
 has `turns`, one entry per `ccreport_turns` row with uuid, ts, model,
 duration and the account the change log resolves at that instant. A turn sends
 no session id and no project, so `redact()` has nothing to strip. A turn that no
-account event covers stays on the machine, like a record.
+account event covers withholds its whole file, like an uncovered record; the
+push result counts these as `unattributed_turns` and the CLI prints the adoption
+hint instead of reporting a silent no-op.
 
 On the server, migration 11 appends `req_start` and `req_end` to
 `server_records` after `dup`, and the script adds `server_turns`.
@@ -2298,8 +2300,11 @@ dedup_key  = vibe:<session_id>:<post_line>
 
 Appending never moves an earlier line, so a restart or later scan keeps the
 same keys. Copying a file also copies its keys, and the normal source-aware
-read-time dedup applies. Do not rotate or truncate these files in this
-milestone; line numbers would stop being durable identities.
+read-time dedup applies. Independently collected files can assign different
+lines to one call; the shared wire key cannot dedup those copies. The cache
+keeps these raw keys; push derives its keyed wire key from the session ID and
+post line as section 15.4 describes. Do not rotate or truncate these files in
+this milestone; line numbers would stop being durable identities.
 
 Pending pre events at EOF, unmatched or ambiguous posts, provider-null usage
 and skipped duplicates produce a `SourceImportWarning` with counts. Null usage
@@ -2342,17 +2347,116 @@ Project, cwd and repo use `scan.project_for_cwd` and the normal merge rules.
 is not enough to invent a root chain. Request-speed start and end remain null.
 
 `source="vibe"`, the reasoning count and thread ID survive cache serialization,
-rollups and JSON. Provider, reported cost, logged cost and billing account are
-null. Accounts render as `Mistral Vibe – unknown account`. The existing push
-account guard leaves these records local. Server ingest and merged reports,
-`ccreport archive`, and local `-A` pull are not supported for Vibe in this
-milestone. The status line, `ccu`, quota guard and `limits` remain Claude
-readers.
+rollups and JSON. Provider, reported cost and logged cost are null. Vibe's logs
+supply no billing account, so the record cache's `account_uuid` is null. Local
+reports render `Mistral Vibe – unknown account` until the user declares one.
 
-Models without a verified dated price remain `unpriced`; no rate is borrowed
-from another Mistral model. `sources` defaults to all four tools. An explicit
-list without `vibe` stops discovery and hides its cached rows from reports and
-push without deleting them.
+The top-level `vibe_account_uuid` key in `ccreport.toml` is an explicit,
+non-empty string containing the stable Mistral account ID. It is the user's
+attestation that one account paid for all retained Vibe history on this
+machine, not a timed login history. ccreport never reads Vibe credentials, calls
+`/users/me`, or consults Claude's `account_events` for this attribution. A
+missing value gives no declaration; a blank or wrong-type value prints a
+warning and gives no declaration.
+
+Attribution is read-time, in `_keep` for local reports and `build_files` for
+push. It therefore covers fresh imports, existing cache entries, rotated
+journal history and orphaned files without a schema migration; purged-log rows
+that a re-parse cannot reach are covered too. Live files still follow the
+normal config-hash invalidation. A declaration overrides the Vibe record's
+stored UUID; without one, a stored non-NULL UUID remains usable. The rollup
+fingerprint includes the declaration
+because a rollup freezes account identity. Local and pushed labels use
+`<id> (Mistral Vibe)`; `ccreport adopt` remains Claude-only.
+
+The top-level `vibe_dedup_key` is a separate non-empty string containing a
+long random secret. The user copies the same value to every machine whose
+copies should dedup; different values intentionally produce different wire
+keys. It is not the account ID, a push token or the redaction salt, and it is
+never sent to the server. A missing, blank or wrong-type value gives no key and
+prints the same kind of configuration warning as the account declaration.
+
+Identified records with a usable keyed identity push under protocol 8 and
+appear in merged server reports when `CCREPORT_SERVER_SOURCES` includes `vibe`.
+Update the server before the client. Records without an account stay local and
+are counted in `PushResult.unattributed` and `unattributed_vibe`. Account-covered
+records without a usable key stay local too, counted separately in
+`unkeyed_vibe`; they are not sent with `dk=None`, which would count every copy.
+Turns without an account are counted as `unattributed_turns`. The push output
+names the missing setting and prints an adoption hint for uncovered turns.
+After changing the account declaration, `ccreport server push --full` offers
+files whose watermark already moved. A file with any record missing an account
+or usable key, or any turn missing an account, is withheld whole, so setting a
+previously missing key leaves that file pending rather than moving a partial
+watermark; the next push offers the whole file. Missing, non-string and
+otherwise malformed stored Vibe identities take the same local-withholding path
+instead of aborting other files.
+`push_to` captures both Vibe settings before payload construction and redaction,
+and keeps the replacement stamp while any pending file was withheld, rejected
+or skipped as an unchanged fingerprint, so the next offer replaces the old
+fingerprint instead of reading as unchanged. A source-policy skip has a detail
+and is acknowledged instead, so a disabled source is not resent forever. Ingest
+skips the whole file when any record's source is disabled, before replacement
+can erase the other rows; after re-enabling the source, `--full` offers files
+acknowledged while it was disabled. The client also refuses an invalid Vibe wire
+key after redaction before any transport. Removing either declaration leaves
+already stored server rows in place, because no partial or empty replacement is
+offered. One mutable
+account value cannot represent account switches; those need dated evidence
+rather than a guessed history.
+
+Treat `vibe_dedup_key` as write-once for each server's Vibe history. Changing it
+makes new keys unable to dedup with rows stored under the old key, and a full
+push replaces only this machine's rows. A coordinated rotation requires
+updating every machine and clearing or rebuilding the affected Vibe history on
+the server; ccreport does not automate that.
+
+A restricted or excluded Vibe record loses its project, cwd, repo, session and
+thread fields, and its `mid` becomes null. Every pushed Vibe `dk`, open or
+redacted, comes from `_vibe_dedup`. Its format is
+`vibe-hmac-v1:<namespace>:<64 hex characters>`, with `history` or `hook` as the
+namespace. The HMAC-SHA256 material is the domain separator `ccreport`, the
+version `vibe-dedup-v1`, the namespace, the stored session ID and the call ID:
+the journal completion `action_id` for history, or the collector post line for
+hook records. The dedicated `vibe_dedup_key` keys the HMAC. Redaction preserves
+a valid existing wire key rather than hashing it a second time; payload
+construction requires the raw cached identity and rejects malformed or
+HMAC-prefixed substitutes.
+
+The session ID qualifies Vibe's session/task-scoped action IDs, and the post
+line distinguishes calls within one hook file. Timestamp, model and token
+counts are not inputs: a copied call dedups even when its reported usage
+differs, while distinct action IDs, sessions or lines with identical usage stay
+distinct. Machines sharing `vibe_dedup_key` share keys across push tokens,
+salts and open or redacted policies; the server dedups on
+`(source, account_uuid, dk)`. The result is a stable, correlatable pseudonym,
+not anonymization. Copying a hook file preserves its line identities, but
+independently collected files that assign different lines to one call do not
+dedup. A record with no usable stored identity or key stays local rather than
+receiving a content-derived fallback. The file path remains the server's
+per-file replacement key and can identify a session file; redaction applies to
+record fields. No global `REDACTION_SHAPE` bump is needed for this Vibe-only
+shape because no server accepted Vibe records under the old shape.
+
+The client applies `pricing.has_pricing` before it offers a Vibe file. One
+record without a verified dated price keeps its whole file local, and the push
+output counts those records and names their models; the file's watermark does
+not move. The server applies its ordinary pricing rule to anything offered: a
+model without a verified dated price rejects the whole file rather than storing
+zero. It also checks that reasoning output is a subset of output tokens. Models
+without a verified price remain `unpriced` locally; no rate is borrowed from
+another Mistral model. Mistral Large 4 and Mistral 5 Flash use the launch prices
+in Mistral's official announcements, including cached input.
+`ccreport archive`, local `-A` pull and request-speed reporting remain
+unsupported for Vibe, and `load_speed` excludes its null-span rows. The status
+line, `ccu`, quota guard, `limits` and quota spend reads remain Claude readers.
+
+`sources` defaults to all four tools. An explicit list without `vibe` stops
+discovery and hides its cached rows from reports and push without deleting
+them. The server's matching source switch skips a whole file when any record's
+source is disabled and hides stored rows without deleting them. Its detailed
+policy skip is acknowledged by the client; run `--full` after re-enabling the
+source to offer files acknowledged during the disabled period.
 
 ### 15.5 Evidence and tests
 
@@ -2370,13 +2474,33 @@ pre/post delivery, unmatched and ambiguous posts, null usage, restart appends,
 partial and malformed lines, token invariants, and resume/fork/subagent identity.
 `tests/test_scan_vibe_integration.py` covers discovery, cache writes and
 preservation, script-hash invalidation, source switching, CLI filtering,
-source-aware dedup and the local push guard.
+source-aware dedup, the unidentified push guard, and declared attribution for
+orphaned records and rollups.
 `tests/test_vibe_history.py` covers core/action duplication, replay conflicts,
 rotation, missing journals and timestamps, model evidence, metadata fallback,
 hook cutoffs, partial lines and privacy markers.
 `tests/test_vibe_history_integration.py` covers lazy virtual discovery, cache
-reuse, rotation through SQLite, malformed-input preservation and source
-switching.
+reuse, rotation through SQLite, malformed-input preservation, source switching,
+and declared attribution for previous records and push after rotation.
+`tests/test_vibe_push.py` covers declared and unidentified payloads, missing
+and invalid dedup keys, restricted and excluded redaction, a real hook file
+through cache/push/ingest, all three merged-report folds, the report API,
+current Mistral launch prices, pre-launch withholding and reasoning validation,
+source-scoped dedup,
+and the speed and quota-spend boundaries. Its cross-machine regression proves that distinct
+action IDs with identical nonzero content both survive ingest, while one copied
+action ID with different usage dedups across different minted tokens. Further
+cases cover malformed HMAC values and raw identities, redaction without a key,
+empty files, whole-file withholding for mixed records, turns and unpriced
+models, stored-row and incremental-watermark preservation, whole-file retry after
+a model correction, account/key/price reason precedence, rejected and
+detail-less fingerprint-skip retries, source-policy skip acknowledgement,
+mixed-source row preservation and full recovery, the keyless full-push sequence,
+settings snapshots, and the guard that stops an invalid wire key before
+transport. `tests/test_push.py` also covers turn-only withholding and its CLI
+report. `tests/test_protocol.py` and `tests/test_source_switch.py` cover
+protocol 8, the old-server Vibe refusal, and disabled-source ingest/report
+behavior.
 
 ### 15.6 Retained journal history
 
@@ -2415,14 +2539,20 @@ message_id = <session_id>:<action_id>
 dedup_key  = vibe-history:<session_id>:<action_id>
 ```
 
+These raw keys stay in the cache for rotation and local dedup; push derives the
+keyed wire key from the session ID and action ID in section 15.4 instead of
+sending the session-bearing value.
+
 `source="vibe"`, `session_id` and `thread_id` use the session directory's
 canonical ID, matching the hook parser's own-session thread rule. Parent and
 root IDs remain metadata and do not merge forked, resumed or subagent sessions.
 Project, cwd and repo come from listing `entry.metadata.cwd`, with meta
 `origin_directory`, `environment.working_directory` and `repository_root` as
 fallbacks, through `scan.project_for_cwd`. Missing metadata gives project
-`unknown` and a note. Account UUID, logged cost, reported cost and request-speed
-bounds remain null.
+`unknown` and a note. The record cache's account UUID, logged cost, reported
+cost and request-speed bounds remain null; section 15.4's read-time declaration
+supplies the account UUID for reports and push, including previous records
+merged after rotation.
 
 Normal local reports do not print Vibe import notes. `--debug` prints them to
 stderr, including for JSON reports and reports with no records. Other tools'
@@ -2456,8 +2586,9 @@ raises an error with a note and leaves its previous cache intact. This can leave
 a gap if the collector misses a call; it does not claim complete coverage.
 Collector files must remain append-only so the boundary stays recoverable.
 
-Historical records remain local. The existing push account guard, external-tool
-archive guard and Claude-only pull keep them out of push/server, archive and
+Historical records with the section 15.4 declaration push to a protocol 8
+server; unidentified records remain local under the push account guard. The
+external-tool archive guard and Claude-only pull keep them out of archive and
 `-A` paths. Journal response parts, tool contents, prompts and transcript
 contents are read as part of JSON parsing but are never projected into
 `UsageRecord` or the cache.

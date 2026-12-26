@@ -483,13 +483,15 @@ SpeedRow = tuple[str, str, int, float | None, float | None]
 
 
 def load_speed(conn: sqlite3.Connection, filters: Filters | None = None) -> list[SpeedRow]:
-    """Every deduped call the filters admit, timed or not, as the speed fold reads it.
+    """Every deduped non-Vibe call the filters admit, timed or not.
 
     The untimed ones come back too, with a NULL span: the page says what share
     of the calls it measured, and a row the server stored before the span
     columns arrived is a call nobody timed rather than one that was not made.
-    Here rather than beside the page because it counts server_records, and
-    every count goes through `_dedup_clause` — a call two machines pushed is one
+    Vibe is the exception: its spans are always null and request-speed reporting
+    is out of scope for it. Here rather than beside the page because it counts
+    server_records, and every count goes through `_dedup_clause` — a call two
+    machines pushed is one
     request, and timing it twice would weigh its model's median toward it.
     """
     filters = filters or Filters()
@@ -497,6 +499,10 @@ def load_speed(conn: sqlite3.Connection, filters: Filters | None = None) -> list
     pairs = db.projects_with_alias(conn, filters.project)
     dedup, dedup_params = _dedup_clause(filters, aliased, pairs)
     clauses, params = _clauses(filters, table="a", aliased=aliased, pairs=pairs)
+    # Vibe has no request-span fields; request-speed reporting is out of scope
+    # for it rather than a page full of calls nobody timed.
+    clauses.append("a.source != ?")
+    params.append("vibe")
     return conn.execute(
         _SPEED_SQL % " AND ".join([dedup, *clauses]), dedup_params + params,
     ).fetchall()

@@ -392,11 +392,74 @@ transcript contents are not written to ccreport's cache.
 
 Cached input and cache writes stay separate from ordinary input, and reasoning
 stays included in output once. Models without a verified price remain
-`unpriced`. Accounts appear as `Mistral Vibe – unknown account`; no login or
-credential is used to invent one. These records stay local: push/server ingest,
-merged server reports, archive and `-A` pull are not supported for Vibe.
-Request-speed ranges are also unavailable. The status line, `ccu`,
-quota guard and `limits` continue to use Claude Code data only.
+`unpriced`. Vibe's logs name no historical billing account, so reports show
+`Mistral Vibe – unknown account` until you declare one in
+`~/.config/ccreport/ccreport.toml`:
+
+```toml
+vibe_account_uuid = "the-stable-mistral-account-id"
+vibe_dedup_key = "a-long-random-secret-shared-by-your-machines"
+```
+
+Use the stable Mistral account ID (the `id` field in Vibe's `/users/me`
+identity response), not an email address or username. You copy that value into
+the file; ccreport never calls the endpoint or reads Vibe credentials. The
+declaration is your attestation that this one account paid for **all retained
+Vibe history on this machine**, including cached records whose logs rotated
+away. It is not a timed login history. Leave it unset when that is not true;
+multiple accounts need dated evidence rather than one current value.
+
+Push also needs `vibe_dedup_key`, a long random secret you generate and copy
+through a password manager to every machine whose copies should dedup. Use the
+same value on those machines; different values intentionally produce different
+wire keys. It is not the account ID, a server token or the redaction `salt`, and
+ccreport never sends it to the server. Treat it as a secret and keep the config
+file readable only by you (`chmod 600 ~/.config/ccreport/ccreport.toml`). Local
+reports do not need it.
+
+Local reports and push apply the account declaration at read time, so existing
+cache entries and purged-log history gain it without a schema migration. Live
+files still follow the normal config-hash invalidation. Set both values before
+the first push. After changing the account declaration, run
+`ccreport server push --full` so files with an earlier watermark are offered
+again. A file with any record missing an account, usable key or verified model
+price, or any turn missing an account, is withheld whole: no partial file is
+offered and its watermark does not move. The push output counts uncovered turns
+and unpriced Vibe records separately, and names the unpriced models. Once the
+missing setting, price or model evidence is restored, the next push offers the
+whole file; use `--full` when recovering a file an earlier push acknowledged
+only in part.
+Malformed stored Vibe identities are treated as unusable keys rather than
+aborting other files. Removing either declaration does not erase rows already
+stored on a server.
+
+Treat `vibe_dedup_key` as **write-once for each server's Vibe history**. Changing
+it makes new keys unable to dedup with rows stored under the old key, and a
+full push replaces only this machine's rows. A coordinated rotation requires
+updating every machine and clearing or rebuilding the affected Vibe history on
+the server; ccreport does not automate that. Identified records with a usable
+dedup key push to a protocol 8 server and appear in its merged reports; update
+the server before the client. Records missing either setting stay local, and
+the push output names the missing setting. A file containing a model without a
+verified price is withheld whole rather than offered for the server to reject;
+no zero cost is stored. Mistral Large 4 and Mistral 5 Flash use their official
+launch prices, including cached input.
+
+A restricted or excluded Vibe record loses its project, cwd, repo, session and
+thread fields, and its message ID becomes null. Every pushed Vibe `dk`, open or
+redacted, is `vibe-hmac-v1:<namespace>:<HMAC-SHA256>`. The HMAC input is the
+stored session ID and the journal action ID or hook collector line, beside a
+version and importer namespace. Timestamp, model and token counts are not
+inputs, so a copied call dedups even when its reported usage differs, while
+distinct action IDs or lines with identical usage stay distinct. Machines with
+the same `vibe_dedup_key` share keys across push tokens, salts and open or
+redacted policies. The keyed pseudonym is stable and correlatable; it is not
+anonymization. The file path is still sent as the server's per-file replacement
+key, as it is for every source, and can identify a session file. Copying a hook
+file preserves its line identities; independently collected files that assign
+different lines to one call do not dedup. Archive, local `-A` pull and
+request-speed ranges remain unsupported for Vibe. The status line, `ccu`, quota
+guard and `limits` continue to use Claude Code data only.
 
 See the [Mistral Vibe calculation notes](docs/calculation-reference.md#15-mistral-vibe-usage).
 
@@ -492,12 +555,15 @@ is the bridge gateway rather than loopback, so the default answers every page
 403.
 
 `CCREPORT_SERVER_SOURCES=claude` (comma- or space-separated, Claude Code always
-included) is the server's half of `sources`. Ingest skips every file from
-any other tool and acknowledges it, so a client that still sends one does not
-retry it. The rows an earlier push stored stay in the database and drop out of
-every page and report until the name is put back. Mistral Vibe collection and
-historical import are local-only; server ingest and merged Vibe reports are not
-supported.
+included) is the server's half of `sources`. Ingest skips a whole file when
+any of its records belongs to another tool and acknowledges the policy skip, so
+a client that still sends one does not retry it forever. The rows an earlier
+push stored stay in the database and drop out of every page and report until
+the name is put back. After re-enabling a source, run
+`ccreport server push --full` to offer files acknowledged while it was disabled.
+Identified Mistral Vibe records follow the same switch once the server speaks
+protocol 8; records without `vibe_account_uuid` or a usable `vibe_dedup_key` are
+never sent.
 
 ## Install from a checkout
 
@@ -551,7 +617,7 @@ check: the stored tag is tied to the version it was compared against.
 | `~/.local/share/ccreport/snapshots/` | One daily copy of the above, 14 kept |
 | `~/.local/share/ccreport/vibe-hook/` | Opt-in Mistral Vibe hook events and collector diagnostics |
 | `~/.vibe/logs/session/unified/` | Retained Mistral Vibe journal history, read-only |
-| `~/.config/ccreport/ccreport.toml` | Optional `repo_roots` for project grouping, `sources` for which tools to read |
+| `~/.config/ccreport/ccreport.toml` | Optional `repo_roots`, `sources`, `vibe_account_uuid` and the shared secret `vibe_dedup_key` |
 
 Not `~/.cache`, despite the file's name: the archive, the account log, the
 rate-limit samples and the push watermarks are not rebuildable from the session
