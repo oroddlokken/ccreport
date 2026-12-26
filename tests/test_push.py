@@ -452,14 +452,14 @@ class TestPushOutput:
 
         def run_once(**kwargs):
             for name in ("a", "b"):
-                warnings.warn(sources.SourceImportWarning(name, "vibe", "Some calls."),
+                warnings.warn(sources.SourceImportWarning(name, "vibe", f"{name}: 2 calls."),
                               stacklevel=1)
             return [push.PushResult(server="https://ccr.example.net")]
 
         monkeypatch.setattr(push, "configured", lambda config=None: True)
         monkeypatch.setattr(push, "run_once", run_once)
         cli.cmd_push(SimpleNamespace(server=None, config=None, full=False))
-        assert capsys.readouterr().err == "2 import warnings: Mistral Vibe: Some calls.\n"
+        assert capsys.readouterr().err == "2 import warnings (Mistral Vibe)\n"
         assert not recwarn.list
 
     def test_a_fully_attributed_run_says_nothing_about_it(self, monkeypatch, capsys):

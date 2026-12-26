@@ -1963,9 +1963,11 @@ def cmd_push(args) -> None:
             force=True, pull=getattr(args, "server_command", None) == "sync",
         )
     if notes:
+        # The count and the tools, never the text: a Vibe warning names its
+        # session, and a re-parse gives one for every session on the machine.
         plural = "" if len(notes) == 1 else "s"
-        print(f"{len(notes)} import warning{plural}: {' '.join(dict.fromkeys(notes))}",
-              file=sys.stderr)
+        tools = ", ".join(sorted({note.partition(": ")[0] for note in notes}))
+        print(f"{len(notes)} import warning{plural} ({tools})", file=sys.stderr)
     if not results:
         print(f"No server matched {args.server!r}.", file=sys.stderr)
         sys.exit(1)
