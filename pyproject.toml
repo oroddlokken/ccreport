@@ -76,10 +76,9 @@ dev = [
     "pyright>=1.1.414,<2",
     "pytest>=9.2.0,<10",
     "pytest-cov==7.1.0",
-    "pytest-xdist[psutil]==3.8.0",
+    "pytest-xdist[psutil]>=3.9.0,<4",
     "pytest-timeout>=2.4.0,<3",
     "pytest-testmon>=2.4.2,<3",
-    "watchdog>=6.0.0,<7",
     "httpx>=0.29.0,<1",
     "ty==1.5.0",
 ]
