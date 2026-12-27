@@ -9,6 +9,7 @@ never written to the cache.
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import os
 import warnings
@@ -29,6 +30,10 @@ if TYPE_CHECKING:
 
 _VIRTUAL_ROOT = Path("/__ccreport_sources__/vibe-history")
 _MODEL_FIELDS = ("model", "model_id", "model_name")
+# The built-in agent types that set no model of their own, so a child runs its
+# parent's. None is the generic child.
+_INHERITING_AGENTS = (None, "explore")
+_MAX_AGENT_DEPTH = 8
 
 
 class VibeHistoryReadError(vibe_scan.VibeReadError):
@@ -44,6 +49,7 @@ class _Metadata:
     active_model: str | None
     present: bool
     total_tokens: int | None = None
+    kind: str | None = None
 
 
 @dataclass(frozen=True)
@@ -96,11 +102,29 @@ class _History:
     actions: dict[str, _Action] = field(default_factory=dict)
     changes: dict[str, _ModelChange] = field(default_factory=dict)
     counts: Counter[str] = field(default_factory=Counter)
+    rewound: bool = False
+
+
+@dataclass
+class _Evidence:
+    """What one session's files say about the model it ran, and since when."""
+
+    session_dir: Path
+    metadata: _Metadata
+    model: str | None
+    changes: list[_ModelChange]
+    rewound: bool
+    start_ms: int | None = None
+    children: dict[str, str | None] = field(default_factory=dict)
+    parent: _Evidence | None = None
+
+
+def _vibe_home() -> Path:
+    return Path(os.environ.get("VIBE_HOME") or Path.home() / ".vibe")
 
 
 def _default_root() -> Path:
-    home = Path(os.environ.get("VIBE_HOME") or Path.home() / ".vibe")
-    return home / "logs" / "session" / "unified"
+    return _vibe_home() / "logs" / "session" / "unified"
 
 
 def _hook_path(session_id: str) -> Path:
@@ -181,8 +205,10 @@ def _read_metadata(session_dir: Path) -> _Metadata:
             parent_session_id=_text(identity.get("parent_session_id"), "parent session ID"),
             root_session_id=_text(identity.get("root_session_id"), "root session ID"),
             cwd=cwd,
-            active_model=_text(metadata.get("active_model"), "active model"),
+            # Vibe stores "" for a session that follows the configured default.
+            active_model=_text(metadata.get("active_model") or None, "active model"),
             present=True,
+            kind=_text(identity.get("kind"), "session kind"),
             total_tokens=_cumulative_total(session.get("tokenUsage"), "totalTokens"),
         )
     if meta_path.exists():
@@ -212,11 +238,26 @@ def _read_metadata(session_dir: Path) -> _Metadata:
     return _Metadata(session_id, None, None, None, None, False)
 
 
+def _parent_dir(session_dir: Path, parent_id: str | None) -> Path | None:
+    if parent_id is None or Path(parent_id).name != parent_id or parent_id == session_dir.name:
+        return None
+    parent = session_dir.parent / parent_id
+    return parent if parent.is_dir() else None
+
+
 def _fingerprint(session_dir: Path, journal_files: list[Path]) -> tuple[int, int]:
+    # Vibe rewrites CURRENT when it moves history from the journal to chunks/.
+    # The parent's is included because a subagent's model comes from its history.
     paths = [
         session_dir / "listing-summary.json", session_dir / "meta.json",
-        *journal_files, _hook_path(session_dir.name),
+        session_dir / "CURRENT", *journal_files, _hook_path(session_dir.name),
     ]
+    try:
+        parent = _parent_dir(session_dir, _read_metadata(session_dir).parent_session_id)
+    except VibeHistoryReadError:
+        parent = None  # the loader reads the same file and reports the error
+    if parent is not None:
+        paths.append(parent / "CURRENT")
     digest = hashlib.sha256()
     total_size = 0
     for path in sorted(paths, key=str):
@@ -358,6 +399,23 @@ def _add_change(history: _History, change: _ModelChange, path: Path, line: int) 
         history.changes[change.entry_id] = change
 
 
+_REWIND_KINDS = ("rewind", "rollback")
+
+
+def _checkpoint_kind(entry: dict) -> str | None:
+    if entry.get("type") != "checkpoint":
+        return None
+    return entry.get("kind", entry.get("checkpoint_kind"))
+
+
+def _model_change(entry: dict, sequence: int) -> _ModelChange:
+    entry_id = _text(entry.get("id"), "model checkpoint ID", required=True)
+    details = _dict(entry.get("details"), "model checkpoint details")
+    model = _text(details.get("model"), "checkpoint model", required=True)
+    created_at = _integer(entry.get("createdAt"), "model checkpoint timestamp")
+    return _ModelChange(entry_id, model, created_at, sequence)
+
+
 def _read_projection(history: _History, obj: dict, path: Path, line: int) -> None:
     payload = _dict(obj.get("payload"), "projection payload")
     delta = payload.get("delta")
@@ -370,14 +428,11 @@ def _read_projection(history: _History, obj: dict, path: Path, line: int) -> Non
         entry = item.get("entry")
         if not isinstance(entry, dict):
             continue
-        kind = entry.get("kind", entry.get("checkpoint_kind"))
-        if entry.get("type") != "checkpoint" or kind != "model_change":
-            continue
-        entry_id = _text(entry.get("id"), "model checkpoint ID", required=True)
-        details = _dict(entry.get("details"), "model checkpoint details")
-        model = _text(details.get("model"), "checkpoint model", required=True)
-        created_at = _integer(entry.get("createdAt"), "model checkpoint timestamp")
-        _add_change(history, _ModelChange(entry_id, model, created_at, sequence), path, line)
+        kind = _checkpoint_kind(entry)
+        if kind in _REWIND_KINDS:
+            history.rewound = True
+        if kind == "model_change":
+            _add_change(history, _model_change(entry, sequence), path, line)
 
 
 def _read_journal(session_dir: Path) -> _History:
@@ -446,17 +501,112 @@ def _hook_cutoff(session_id: str) -> tuple[datetime | None, bool]:
     return first_pre, False
 
 
-def _model_for(call: _Call, changes: list[_ModelChange]) -> tuple[str, str]:
-    if call.model is not None:
-        return call.model, "explicit"
+def _running_model(session_dir: Path, metadata: _Metadata) -> str | None:
+    """The provider's name for the session's model; the listing has its alias."""
+    pinned = metadata.active_model
+    meta_path = session_dir / "meta.json"
+    if pinned is None or not meta_path.exists():
+        return pinned
+    try:
+        config = _dict(_dict(_read_json(meta_path), "session metadata").get("config") or {}, "config")
+        name = _text(config.get("model_name"), "model name")
+    except VibeHistoryReadError:
+        return pinned
+    return name if name is not None and config.get("active_model") == pinned else pinned
+
+
+def _read_chunks(evidence: _Evidence) -> None:
+    """Add what chunks/ has: the public history from the session's first entry.
+
+    The journal rotates and these files do not, so only they can show that a
+    session never changed model.
+    """
+    known = {change.entry_id for change in evidence.changes}
+    starts: list[int] = []
+    for path in sorted((evidence.session_dir / "chunks").glob("*.json")):
+        items = _read_json(path)
+        for entry in items if isinstance(items, list) else []:
+            if not isinstance(entry, dict) or type(entry.get("createdAt")) is not int:
+                continue
+            starts.append(entry["createdAt"])
+            kind = _checkpoint_kind(entry)
+            if kind in _REWIND_KINDS:
+                evidence.rewound = True
+            elif kind == "model_change":
+                change = _model_change(entry, 0)
+                if change.entry_id not in known:
+                    known.add(change.entry_id)
+                    evidence.changes.append(change)
+            _add_child(evidence, entry)
+    evidence.start_ms = min(starts, default=None)
+
+
+def _add_child(evidence: _Evidence, entry: dict) -> None:
+    value: Any = entry
+    for name in ("state", "output", "_meta", "mistral.vibe.subagent"):
+        value = value.get(name) if isinstance(value, dict) else None
+    if isinstance(value, dict) and isinstance(value.get("childSessionId"), str) and "agentType" in value:
+        evidence.children[value["childSessionId"]] = value["agentType"]
+
+
+def _read_evidence(
+    session_dir: Path, metadata: _Metadata, history: _History, depth: int = 0,
+) -> _Evidence:
+    evidence = _Evidence(
+        session_dir, metadata, _running_model(session_dir, metadata),
+        list(history.changes.values()), history.rewound,
+    )
+    try:
+        _read_chunks(evidence)
+    except VibeHistoryReadError:
+        evidence.start_ms = None  # a history with a gap cannot show that nothing changed
+    parent = _parent_dir(session_dir, metadata.parent_session_id)
+    if metadata.kind == "subagent" and parent is not None and depth < _MAX_AGENT_DEPTH:
+        # An unreadable parent leaves the child's calls unknown.
+        with contextlib.suppress(OSError, vibe_scan.VibeReadError):
+            evidence.parent = _read_evidence(
+                parent, _read_metadata(parent), _read_journal(parent), depth + 1,
+            )
+    return evidence
+
+
+def _replaces_builtin(agent_type: str | None, cwd: str | None) -> bool:
+    """Whether a user's or project's agent file has a built-in type's name."""
+    if agent_type is None:
+        return False
+    directories = [_vibe_home() / "agents"]
+    if cwd is not None:
+        path = Path(cwd)
+        directories += [root / ".vibe" / "agents" for root in (path, *path.parents)]
+    return any((directory / f"{agent_type}.toml").exists() for directory in directories)
+
+
+def _model_at(evidence: _Evidence, timestamp_ms: int, sequence: int) -> tuple[str, str]:
     eligible = [
-        change for change in changes
-        if (change.created_at, change.sequence) <= (call.timestamp_ms, call.sequence)
+        change for change in evidence.changes
+        if (change.created_at, change.sequence) <= (timestamp_ms, sequence)
     ]
-    if not eligible:
-        return "unknown", "unknown_model"
-    change = max(eligible, key=lambda item: (item.created_at, item.sequence, item.entry_id))
-    return change.model, "inferred_model"
+    if eligible:
+        change = max(eligible, key=lambda item: (item.created_at, item.sequence, item.entry_id))
+        return change.model, "inferred_model"
+    unknown = "unknown", "unknown_model"
+    # A later change names the new model and not the one before it, and a rewind
+    # may have removed a change.
+    if evidence.changes or evidence.rewound:
+        return unknown
+    if evidence.start_ms is None or evidence.start_ms > timestamp_ms:
+        return unknown
+    metadata = evidence.metadata
+    if metadata.parent_session_id is not None and metadata.kind in (None, "subagent"):
+        parent = evidence.parent
+        if parent is None or metadata.session_id not in parent.children:
+            return unknown
+        agent_type = parent.children[metadata.session_id]
+        if agent_type not in _INHERITING_AGENTS or _replaces_builtin(agent_type, metadata.cwd):
+            return unknown
+        model, _ = _model_at(parent, timestamp_ms, sequence=-1)
+        return (model, "parent_model") if model != "unknown" else unknown
+    return (evidence.model, "session_model") if evidence.model is not None else unknown
 
 
 def _project(cwd: str | None, resolve: CwdResolver | None) -> tuple[str, str | None, str | None]:
@@ -487,13 +637,15 @@ def _warn(
     labels = (
         ("unknown_model", "calls have no model evidence; model unknown"),
         ("inferred_model", "calls use model-checkpoint inference"),
+        ("session_model", "calls use the model of a session with no recorded model change"),
+        ("parent_model", "subagent calls use their parent's model"),
         ("missing_core", "completion results had no core timestamp and were skipped"),
         ("core_without_action", "core completions had no matching action result"),
         ("duplicate", "replayed journal events were counted once"),
         ("retained", "earlier calls were retained from rotated journal segments"),
         ("hook_excluded", "calls at or after collector start were left to the hook collector"),
         ("model_conflict", "conflicting model metadata kept the first imported model"),
-        ("model_resolved", "unknown models were resolved from later checkpoints"),
+        ("model_resolved", "unknown models were resolved from later evidence"),
         ("metadata_missing", "session metadata was missing; project unknown"),
         ("journal_missing", "session journal was missing; cached calls were retained"),
         ("model_metadata_conflict", "session model metadata conflicts with checkpoints"),
@@ -544,8 +696,9 @@ def parse_vibe_history(
     for action_id in history.calls:
         if action_id not in history.actions:
             counts["core_without_action"] += 1
+    evidence = _read_evidence(session_dir, metadata, history)
     changes = sorted(
-        history.changes.values(),
+        evidence.changes,
         key=lambda item: (item.created_at, item.sequence, item.entry_id),
     )
     if changes and metadata.active_model is not None and changes[-1].model != metadata.active_model:
@@ -562,11 +715,12 @@ def parse_vibe_history(
         if cutoff_ms is not None and call.timestamp_ms >= cutoff_ms:
             counts["hook_excluded"] += 1
             continue
-        model, model_source = _model_for(call, changes)
         action = history.actions.get(action_id)
-        if call.model is None and action is not None and action.model is not None:
-            model = action.model
-            model_source = "explicit"
+        explicit = call.model or (action.model if action is not None else None)
+        if explicit is not None:
+            model, model_source = explicit, "explicit"
+        else:
+            model, model_source = _model_at(evidence, call.timestamp_ms, call.sequence)
         counts[model_source] += 1
         tokens, reasoning = call.usage
         key = f"vibe-history:{metadata.session_id}:{action_id}"
@@ -611,9 +765,18 @@ def parse_vibe_history(
             counts["model_conflict"] += 1
         if (old.project, old.cwd, old.repo) != (record.project, record.cwd, record.repo):
             counts["metadata_conflict"] += 1
-    for key in merged:
-        if key not in current_keys:
-            counts["retained"] += 1
+    for key, record in merged.items():
+        if key in current_keys:
+            continue
+        counts["retained"] += 1
+        if record.model != "unknown":
+            continue
+        # The cache has no journal sequence, so a change in the same millisecond
+        # does not count as before the call.
+        model, _ = _model_at(evidence, _record_millis(record), sequence=-1)
+        if model != "unknown":
+            merged[key] = replace(record, model=model)
+            counts["model_resolved"] += 1
     coverage = None
     if metadata.total_tokens is not None:
         actual = sum(record.tokens.total for record in merged.values())

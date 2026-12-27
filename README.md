@@ -374,8 +374,9 @@ segments produce a warning rather than reconstructed calls.
 
 Historical model attribution uses an explicit completion model or a
 `model_change` checkpoint. Checkpoint-derived attribution is inferred and
-noted; calls without that evidence remain `unknown`. Session metadata's
-current model is not treated as proof of every earlier call's model. An
+noted. A session whose full history has no model change uses its own model, and
+a generic or built-in `explore` subagent uses its parent's. Other calls remain
+`unknown`. An
 `action_result` without its core completion is skipped with a note because it
 has no trustworthy call timestamp.
 

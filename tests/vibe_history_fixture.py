@@ -188,3 +188,29 @@ def parse(directory: Path, previous=None):
 def collect_hook(session_id: str, kind: str, received_at: datetime) -> Path:
     payload = vf.hook_payload(kind, session_id=session_id)
     return vibe_hook.collect(payload, received_at=received_at)
+
+
+def message_entry(created_at: int = START_MS - 5000) -> dict[str, Any]:
+    return {"type": "message", "id": "message-one", "createdAt": created_at, "content": "do-not-store"}
+
+
+def checkpoint_entry(kind: str, *, created_at: int, model: str | None = None) -> dict[str, Any]:
+    return {
+        "type": "checkpoint", "id": f"checkpoint-{kind}-1", "kind": kind,
+        "createdAt": created_at, "details": {"model": model},
+    }
+
+
+def spawn_entry(child: str, agent_type: str | None, *, created_at: int = START_MS - 4000) -> dict[str, Any]:
+    return {
+        "type": "effect", "id": f"spawn-{child}", "createdAt": created_at,
+        "state": {"output": {"_meta": {"mistral.vibe.subagent": {
+            "childSessionId": child, "agentType": agent_type,
+        }}}},
+    }
+
+
+def write_chunk(directory: Path, entries: list[Any], name: str = "a") -> None:
+    path = directory / "chunks" / f"{name}.json"
+    path.parent.mkdir(exist_ok=True)
+    path.write_text(json.dumps(entries))

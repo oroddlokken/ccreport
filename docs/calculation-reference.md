@@ -2519,15 +2519,16 @@ and root IDs, cwd and session metadata; `meta.json` is the fallback for older
 retained root sessions. No cumulative total becomes a call record.
 
 Discovery creates one lazy virtual `SourceUnit` per session. Its fingerprint
-covers the relative paths, mtimes and sizes of the listing, meta, journal files
-and matching hook collector file. Unchanged sessions use their cached records;
+covers the relative paths, mtimes and sizes of the listing, meta, `CURRENT`,
+journal files and matching hook collector file, and the parent's `CURRENT` for a
+session that has a parent. Unchanged sessions use their cached records;
 a changed session is parsed and merged with the previous records for that
 virtual path. This merge preserves calls whose journal segments rotated away.
 A missing journal retains those calls with a warning. Exact replayed events
 are counted once. Conflicting action IDs, usage or timestamps raise
 `VibeHistoryReadError`, so `scan.py` leaves the previous cache in place.
-Model-only conflicts keep the first imported model with a note; a later
-checkpoint can resolve an earlier `unknown` model.
+Model-only conflicts keep the first imported model with a note; later evidence
+can resolve an earlier `unknown` model, for calls rotated out of the journal too.
 
 The authoritative call is `core_input` with
 `payload.input.command.type = "completion_succeeded"`. Its command supplies
@@ -2573,10 +2574,27 @@ receipt time. It is the completion commit time, not a request-start/end span.
 Model attribution is deliberately conservative. An explicit completion
 `model`, `model_id` or `model_name` is used when present; `model_path` is not a
 model field. Otherwise, the latest `model_change` checkpoint at or before the
-call supplies an inferred model and a warning. Calls before the first checkpoint
-or without checkpoint evidence remain `unknown`. The current `active_model` in
-session metadata is not assigned to every historical call. Checkpoint-derived
-attribution is approximate and is included in import notes.
+call supplies an inferred model and a warning. Checkpoints are read from the
+journal and from `chunks/*.json`, which has the public history from the session's
+first entry after the journal has rotated.
+
+A call with no checkpoint before it gets a model in two cases, and only when
+`chunks/` starts at or before the call and has no model change and no rewind:
+
+- A root session's calls get its `active_model`, under the provider's name from
+  `meta.json` when that file names the same alias.
+- A subagent's calls get the parent's model at that instant, when the parent's
+  history gives the child's agent type as generic or the built-in `explore`.
+  Neither sets a model. Any other type may, as may an `explore.toml` in
+  `$VIBE_HOME/agents` or a project's `.vibe/agents`, so those stay `unknown`.
+
+Every other call stays `unknown`. A change names the new model and not the one
+before it, so calls before the first change stay `unknown`. `projection-state`'s
+`agent_config.completion.model` is not used, because it keeps the old model after
+a switch, nor is the current default in `config.toml`. Vibe 3.2.9 writes no
+checkpoint for a switch before the first turn, when no call has been made, or
+when a reopened session's model no longer fits the configuration; the second case
+is not detected. Import notes count each kind of attribution.
 
 The session's cumulative `totalTokens`/`total_tokens` is used only for a
 coverage check. If the merged records' token total differs, the warning prints
