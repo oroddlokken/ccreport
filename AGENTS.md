@@ -937,7 +937,7 @@ installed any other way is absent from it and the next `uv sync` removes it.
 `just --list` prints every recipe. `just fmt` formats, `just lint-all` runs
 every linter, `just test` runs the suite. `just audit` checks the dependencies
 for known vulnerabilities over the network, and `.github/workflows/audit.yml`
-runs it on every push to `main` and once a week.
+runs the same command on every push to `main` and once a week.
 
 `just fmt` runs `ruff check --fix --unsafe-fixes`, which can delete code. Read
 `git status` before it and `git diff` after.

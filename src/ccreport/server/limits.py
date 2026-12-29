@@ -370,13 +370,6 @@ def running_windows(conn, now: datetime) -> list[RunningWindow]:
     ]
 
 
-def _bounds(days: int, now: datetime) -> tuple[datetime, datetime]:
-    """The span a range toggle selects, in whole local days like the dashboard's."""
-    if days == dashboard.ALL_TIME:
-        return dashboard.all_time_bounds(None, now)
-    return dashboard.range_bounds(days, now)
-
-
 def build(conn, days: int, now: datetime | None = None) -> LimitsView:
     """The window list for one range toggle, one table per window type."""
     now = now or datetime.now(tz=UTC).astimezone()

@@ -100,7 +100,6 @@ select = [
   "B",     # bugbear
   "BLE",   # flake8-blind-except
   "C4",    # flake8-comprehensions
-  "C90",   # McCabe complexity
   "COM",   # flake8-commas
   "D",     # pydocstyle
   "DTZ",   # flake8-datetimez
@@ -110,7 +109,6 @@ select = [
   "EXE",   # flake8-executable
   "F",     # Pyflakes
   "FA",    # flake8-future-annotations
-  "FBT",   # flake8-boolean-trap
   "FLY",   # flynt
   "FURB",  # refurb
   "G",     # flake8-logging-format
@@ -169,7 +167,6 @@ ignore = [
 
   # Size and shape of the renderers: one branch per status-line segment, one
   # argument per column toggle.
-  "C901",    # McCabe complexity
   "PLR0911", # too many return statements
   "PLR0912", # too many branches
   "PLR0913", # too many arguments
@@ -184,9 +181,6 @@ ignore = [
   "EM102",   # f-string in raise
   "TRY003",  # long message outside the exception class — the message *is* the
              #   error at these raise sites; the class has nothing else to say
-  "FBT001",  # boolean positional in definition
-  "FBT002",  # boolean default positional
-  "FBT003",  # boolean positional in call — narrow=/compact= are the whole API
   "G004",    # f-string in logging
   "T201",    # print — these are CLI tools whose output is the product
   "N806",    # uppercase function-local — per-render constants (SEP, DIM, DOT)
@@ -234,7 +228,7 @@ extend-immutable-calls = [
 #   PT011   — the exception type is the assertion; its wording is not a contract.
 "tests/*.py" = ["D", "S", "ARG", "PLC0415", "SLF001", "RUF012", "PLW0108", "PT011"]
 # tools/ are one-off demos and benchmarks run by hand, not shipped code.
-"tools/*.py" = ["D", "S", "ARG", "PLC0415", "SLF001", "INP001", "EXE001"]
+"tools/*.py" = ["D", "S", "ARG", "PLC0415", "SLF001", "INP001"]
 
 [tool.pyright]
 venvPath = "."
@@ -254,7 +248,7 @@ reportUnreachable = true
 reportUnnecessaryTypeIgnoreComment = true
 
 [tool.vulture]
-ignore_decorators = ["@app.route", "@bp.route", "@cli.command"]
+ignore_decorators = ["@router.*", "@pytest.fixture*", "@model_validator"]
 
 [tool.coverage.run]
 branch = true
@@ -271,12 +265,13 @@ fail_under = 85
 precision = 2
 
 [tool.py-project-template]
-commit = "574a479fbb58ff6330322b9611793ab2cde88aae"
-template_version = 7
+commit = "c913ff65000421d99d6efc21adc480a0eb2d0a9b"
+template_version = 9
 project_name = "ccreport"
 project_name_lowercase = "ccreport"
 systems = [
     "base",
+    "docker",
 ]
 
 [tool.ty.environment]
