@@ -1,9 +1,13 @@
-name: Audit
+# The scheduled dependency scan. Off GitHub, delete this and schedule
+# `just audit` elsewhere. The npm packages are linters that never ship, so only
+# `just audit` checks them. The git sources under [tool.uv.sources] match no
+# advisory; their pins are reviewed by hand.
+name: audit
 
 on:
   push:
     branches: [main]
-    paths-ignore: ['.dogcats/**']
+    paths-ignore: [".dogcats/**"]
   pull_request:
     branches: [main]
   schedule:
@@ -17,10 +21,11 @@ jobs:
   audit:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
 
-      - name: Install uv
-        uses: astral-sh/setup-uv@2a39bcff78b189a5800d31cfcf0205c7a3e8381e # v10.4.1
+      - uses: astral-sh/setup-uv@2a39bcff78b189a5800d31cfcf0205c7a3e8381e  # v10.4.1
+        with:
+          enable-cache: true
 
-      - name: Audit the dependencies
+      - name: Audit the Python dependencies
         run: uv audit --preview-features audit-command --locked

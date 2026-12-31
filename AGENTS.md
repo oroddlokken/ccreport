@@ -937,16 +937,24 @@ installed any other way is absent from it and the next `uv sync` removes it.
 `just --list` prints every recipe. `just fmt` formats, `just lint-all` runs
 every linter, `just test` runs the suite. `just audit` checks the dependencies
 for known vulnerabilities over the network, and `.github/workflows/audit.yml`
-runs the same command on every push to `main` and once a week.
+runs the same command once a week, on every pull request to `main`, and on every
+push to `main` except one that changes only `.dogcats/`.
 
 `just fmt` runs `ruff check --fix --unsafe-fixes`, which can delete code. Read
 `git status` before it and `git diff` after.
 
-Before committing: `just lint-all` and `just test` pass on the full, unchanged
+Before committing code: `just lint-all` and `just test` pass on the full, unchanged
 suite, and every new public function, route or CLI command has a pytest test
 under `tests/`. A subset run, an added `skip` or `xfail`, a loosened assertion
 or a new `# noqa` or `# type: ignore` is not a pass. A failure you believe was
 already there is still a failure: name it and do not commit around it.
+
+Only documents or issues changed: don't run the full suite or the linters. If documents
+changed, run `uv run pytest tests/test_prose_verbs.py`. A small script or recipe
+in a text commit gets its own lint and tests, not the full run.
+
+A new secret or data export gets an entry in `.gitignore` and in `.dockerignore`:
+nothing prints an error when one is missing.
 
 Ask before `git push` in any form, `git reset --hard`, `git rebase`,
 `git commit --amend` on a pushed commit, `git checkout -- <path>`,

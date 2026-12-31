@@ -8,6 +8,7 @@ htmlcov
 .issues.lock
 .DS_Store
 scratch
+# A new secret or data export gets an entry in .dockerignore too.
 certs/
 *.key
 *.pem

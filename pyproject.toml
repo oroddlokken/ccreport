@@ -265,8 +265,8 @@ fail_under = 85
 precision = 2
 
 [tool.py-project-template]
-commit = "c913ff65000421d99d6efc21adc480a0eb2d0a9b"
-template_version = 9
+commit = "22b90b4df26b8c4b0859ec90e6cc5615e5f03234"
+template_version = 10
 project_name = "ccreport"
 project_name_lowercase = "ccreport"
 systems = [

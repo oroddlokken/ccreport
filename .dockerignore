@@ -12,8 +12,9 @@ node_modules
 .dogcats
 .claude-cache
 
-# What .gitignore leaves out, plus the deploy settings. `**/` because a bare
-# `*.key` matches the top directory alone.
+# What .gitignore leaves out, plus the deploy settings. A new secret or data export
+# gets an entry in both files. `**/` because a bare `*.key` matches the top directory
+# alone.
 data
 certs/
 **/*.key
