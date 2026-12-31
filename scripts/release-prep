@@ -145,8 +145,9 @@ else
     # Tag, then push the branch and the tag as separate commands. Sending
     # both with `push --tags` publishes the tag even when the branch ref is
     # rejected, which strands an RC tag on a commit no branch reaches.
+    # A user's `push.followTags` setting does the same, hence --no-follow-tags.
     git tag -a "${RC_TAG}" -m "Release candidate ${RC_TAG}"
-    PUSH_ARGS=(-u origin "${BRANCH}")
+    PUSH_ARGS=(--no-follow-tags -u origin "${BRANCH}")
     [[ "$NEEDS_FORCE_PUSH" == true ]] && PUSH_ARGS=(--force-with-lease "${PUSH_ARGS[@]}")
     if ! git push "${PUSH_ARGS[@]}"; then
         git tag -d "${RC_TAG}" >/dev/null

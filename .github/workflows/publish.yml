@@ -75,8 +75,9 @@ jobs:
         env:
           TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
         run: |
-          CODE=$(curl -s -o /dev/null -w '%{http_code}' \
-            -u "x-access-token:${TAP_TOKEN}" \
+          # On stdin, because arguments are visible in the process list.
+          CODE=$(printf 'user = "x-access-token:%s"\n' "$TAP_TOKEN" |
+            curl -s -o /dev/null -w '%{http_code}' -K - \
             "https://github.com/oroddlokken/homebrew-tap.git/info/refs?service=git-receive-pack")
           if [ "$CODE" != "200" ]; then
             echo "HOMEBREW_TAP_TOKEN cannot push to oroddlokken/homebrew-tap (HTTP $CODE)." >&2

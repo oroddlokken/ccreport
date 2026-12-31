@@ -236,8 +236,12 @@ class TestRejectedBranchPush:
         remote_and_clone: tuple[Path, Path],
         gh_stub: Path,
     ) -> None:
-        """``push --tags`` would send the RC tag even when the branch failed."""
+        """``push --tags`` would send the RC tag even when the branch failed.
+
+        So would the user's ``push.followTags`` setting.
+        """
         remote, repo = remote_and_clone
+        git(repo, "config", "push.followTags", "true")
 
         # The remote branch has a commit this clone's branch does not, so
         # the non-fast-forward push is rejected.
