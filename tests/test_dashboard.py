@@ -1029,12 +1029,13 @@ class TestPlanTile:
         monkeypatch.setattr(exchange, "read_rates_since", lambda since: rates)
         self._declare(app)
         rows = {r["key"]: r for r in _view(app, 90).breakdowns["month"]}
-        assert rows[f"{NOW:%Y-%m}"]["plan_saved_nok"] == pytest.approx(
-            rows[f"{NOW:%Y-%m}"]["cost_nok"] - rows[f"{NOW:%Y-%m}"]["plan_usd"]
-            * (10.0 if NOW.date() == last_month_end else 5.0) * 1.25)
-        row = rows.get(last_month_end.isoformat()[:7])
-        if row:
-            assert row["plan_saved_nok"] == pytest.approx(row["cost_nok"] - row["plan_usd"] * 12.5)
+        last_month = f"{last_month_end:%Y-%m}"
+        # The current month has no row on the 1st: the newest record is yesterday's.
+        assert last_month in rows
+        assert len(rows) > 1
+        for key, row in rows.items():
+            rate = 10.0 if key == last_month else 5.0
+            assert row["plan_saved_nok"] == pytest.approx(row["cost_nok"] - row["plan_usd"] * rate * 1.25)
 
     def test_no_rate_leaves_a_month_row_without_kroner(self, app):
         rows = _view(app, 90).breakdowns["month"]
