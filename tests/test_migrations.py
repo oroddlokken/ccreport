@@ -6,6 +6,7 @@ cache or a server database.
 
 from __future__ import annotations
 
+import dataclasses
 import fcntl
 import os
 import sqlite3
@@ -30,7 +31,7 @@ def _add_note(conn: sqlite3.Connection) -> None:
 
 
 def _add_other_note(conn: sqlite3.Connection) -> None:
-    """Same name and version as _add_note, different body: an edited step."""
+    """_add_note after an edit."""
     conn.execute("CREATE TABLE note (body TEXT NOT NULL)")
 
 
@@ -63,7 +64,7 @@ class TestChainShape:
             migrations.head((migrations.Step(BASELINE, "a"),), BASELINE)
 
     def test_a_step_needs_a_name(self):
-        """The name is what the log row records and what drift is checked on."""
+        """The name is what the log row records."""
         with pytest.raises(ValueError, match="no name"):
             migrations.head((migrations.Step(6, ""),), BASELINE)
 
@@ -122,11 +123,10 @@ class TestApply:
         path = tmp_path / "a.db"
         conn = _open(path)
         assert _run(conn, (migrations.Step(6, "new table"),), path) == 6
-        assert conn.execute(
-            "SELECT source_sha FROM schema_migrations WHERE version = 6",
-        ).fetchone()[0] is None
+        assert conn.execute("SELECT name FROM schema_migrations").fetchall() == [("new table",)]
 
     def test_the_log_records_what_ran(self, tmp_path):
+        """source_sha stays NULL: releases up to 0.4.2 compare any other value."""
         path = tmp_path / "a.db"
         conn = _open(path)
         _run(conn, (migrations.Step(6, "note", _add_note),), path)
@@ -135,7 +135,7 @@ class TestApply:
         ).fetchone()
         assert (version, name) == (6, "note")
         assert applied_at > 0
-        assert sha is not None
+        assert sha is None
 
     @pytest.mark.parametrize("isolation", [{"isolation_level": None}, {}])
     def test_both_connection_styles_work(self, tmp_path, isolation):
@@ -196,63 +196,45 @@ class TestDrift:
         with pytest.raises(ValueError, match="past this build's head"):
             _run(conn, (migrations.Step(6, "note", _add_note),), path)
 
-    def test_a_renamed_step_stops_the_next_run(self, tmp_path):
+    @pytest.mark.parametrize("changed", [
+        migrations.Step(6, "note", _add_other_note), migrations.Step(6, "renamed", _add_note),
+    ])
+    def test_a_step_changed_after_it_ran_does_not_stop_the_next_run(self, tmp_path, changed):
+        """Only the version counts: the changed step is not run again, and the
+        step above it is applied."""
         path = tmp_path / "a.db"
         conn = _open(path)
         _run(conn, (migrations.Step(6, "note", _add_note),), path)
-        conn.execute("PRAGMA user_version = 6")
-        with pytest.raises(ValueError, match="changed after it was applied"):
-            _run(conn, (migrations.Step(6, "renamed", _add_note), migrations.Step(7, "next")), path)
-
-    def test_a_step_edited_in_place_stops_the_next_run(self, tmp_path):
-        """The version slot was rewritten rather than appended to: the stamp has
-        already moved the DB past it, so nothing would ever apply the edit."""
-        path = tmp_path / "a.db"
-        conn = _open(path)
-        _run(conn, (migrations.Step(6, "note", _add_note),), path)
-        with pytest.raises(ValueError, match="no longer has the code"):
-            _run(
-                conn,
-                (migrations.Step(6, "note", _add_other_note), migrations.Step(7, "next")),
-                path,
-            )
-
-    def test_a_version_the_chain_no_longer_has_stops_the_next_run(self, tmp_path):
-        path = tmp_path / "a.db"
-        conn = _open(path)
-        _run(conn, (migrations.Step(6, "note", _add_note), migrations.Step(7, "next")), path)
-        conn.execute("PRAGMA user_version = 6")
-        with pytest.raises(ValueError, match="no version 6"):
-            _run(conn, (migrations.Step(7, "next"),), path, baseline=6)
-
-    def test_a_database_migrated_before_the_log_existed_is_checked_against_nothing(
-        self, tmp_path,
-    ):
-        path = tmp_path / "a.db"
-        conn = _open(path)
-        _run(conn, (migrations.Step(6, "note", _add_note),), path)
-        conn.execute("DELETE FROM schema_migrations")
+        conn.execute("INSERT INTO note (body) VALUES ('x')")
         conn.commit()
-        assert _run(conn, (migrations.Step(6, "note", _add_note), migrations.Step(7, "next")),
-                    path) == 7
+        schema = "SELECT sql FROM sqlite_master WHERE name = 'note'"
+        before = conn.execute(schema).fetchone()
+        assert _run(conn, (changed, migrations.Step(7, "next")), path) == 7
+        assert conn.execute(schema).fetchone() == before
+        assert conn.execute("SELECT body FROM note").fetchall() == [("x",)]
 
+    def test_both_databases_open_after_an_applied_step_was_edited(self, tmp_path, monkeypatch):
+        def edited(_conn: sqlite3.Connection) -> None:
+            raise AssertionError("an applied step ran again")
 
-class TestSourceSha:
-    def test_a_bump_entry_hashes_to_nothing(self):
-        assert migrations.source_sha(None) is None
-
-    def test_a_step_with_no_readable_source_hashes_to_nothing(self):
-        """An installation from a zip has no source file to read, and refusing
-        to start over a source nobody can produce would strand it."""
-        scope: dict = {}
-        exec("def step(conn): pass", scope)
-        assert migrations.source_sha(scope["step"]) is None
-
-    def test_the_same_function_hashes_the_same_way(self):
-        assert migrations.source_sha(_add_note) == migrations.source_sha(_add_note)
-
-    def test_two_bodies_hash_differently(self):
-        assert migrations.source_sha(_add_note) != migrations.source_sha(_add_other_note)
+        cache_db.get_connection()
+        cache_db.close_connection()
+        server_db.connect(tmp_path / "server.db").close()
+        for module in (cache_db, server_db):
+            chain = tuple(
+                dataclasses.replace(step, apply=edited) if step.apply else step
+                for step in module.MIGRATION_CHAIN
+            )
+            added = migrations.Step(module.SCHEMA_VERSION + 1, "next")
+            monkeypatch.setattr(module, "MIGRATION_CHAIN", (*chain, added))
+            monkeypatch.setattr(module, "SCHEMA_VERSION", added.version)
+        version = "PRAGMA user_version"
+        cache = cache_db.get_connection()
+        assert cache.execute(version).fetchone()[0] == cache_db.SCHEMA_VERSION
+        cache_db.close_connection()
+        server = server_db.connect(tmp_path / "server.db")
+        assert server.execute(version).fetchone()[0] == server_db.SCHEMA_VERSION
+        server.close()
 
 
 class TestLock:

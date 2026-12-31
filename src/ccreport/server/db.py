@@ -531,7 +531,7 @@ def _add_request_timing(conn: sqlite3.Connection) -> None:
     """Give server_records the request span; server_turns arrives by the script.
 
     Idempotent on the columns for the reason `_add_dup_column` is. No backfill:
-    a span is read off the log's line order, which only the machine holding
+    a span is read off the log's line order, which only the machine that has
     the log can do, so an existing row stays NULL until a `--full` push
     replaces its file.
     """

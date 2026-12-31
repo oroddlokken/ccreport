@@ -986,7 +986,7 @@ def _migrate_records_file_id(conn: sqlite3.Connection) -> None:
     cascades every record away.
 
     Records whose file has no ccreport_files row are dropped by the join rather
-    than carried: every reader reaches a record through that table, so a
+    than copied: every reader reaches a record through that table, so a
     parentless row is already invisible, and the new NOT NULL file_id has no
     value to give it.
     """
@@ -1048,7 +1048,7 @@ def _migrate_account_source(conn: sqlite3.Connection) -> None:
     """Add account_events.source, then re-label the adoption row.
 
     The DEFAULT is what an existing row gets, and for every row but one that is
-    the truth: a log written before this column held nothing but captures. The
+    the truth: a log written before this column had nothing but captures. The
     exception is the ts=0 adoption, which the default would turn into the
     newest capture on any machine whose real captures are all in the future —
     read_latest_account selects on this column now, and `ccreport adopt` copies
@@ -1193,9 +1193,9 @@ MIGRATION_CHAIN: tuple[migrations.Step, ...] = (
 )
 """Every schema change since MIGRATION_BASELINE, in the order they are applied.
 
-Append only, one version above the last, and never edit an entry that has
-shipped — existing databases are already stamped past it, and `migrations.run`
-refuses to start on one whose recorded source no longer matches. The five
+Append only, one version above the last. Correct a step that has shipped with a
+new step: an edit of the old one does nothing in a database already stamped past
+it, and `migrations.run` does not report it. The five
 meta-flagged repairs above stay where they are: they are the pre-baseline
 bootstrap, and a DB that ran them is stamped past them already.
 

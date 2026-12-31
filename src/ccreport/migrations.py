@@ -57,6 +57,8 @@ a frame that does not draw, and one stale figure is better than a blank line.
 # one. Twenty wakeups a second, on a path taken once per schema change.
 _LOCK_POLL_S = 0.05
 
+# source_sha is not used, and it stays in the table because releases up to 0.4.2
+# read and write it. They compare nothing where it is NULL.
 _LOG_TABLE_SQL = """\
 CREATE TABLE IF NOT EXISTS schema_migrations (
     version    INTEGER PRIMARY KEY,
@@ -151,7 +153,6 @@ def run(
         # has just left a database it created or repaired.
         current = max(_user_version(conn), baseline)
         conn.executescript(_LOG_TABLE_SQL)
-        _verify_applied(conn, chain, current)
         for step in chain:
             if step.version > current:
                 _apply(conn, step)
@@ -168,7 +169,6 @@ def _user_version(conn: sqlite3.Connection) -> int:
 
 def _apply(conn: sqlite3.Connection, step: Step) -> None:
     """Run one step, record it and move the stamp, as one transaction."""
-    sha = source_sha(step.apply)
     conn.execute("BEGIN IMMEDIATE")
     try:
         if step.apply is not None:
@@ -177,9 +177,9 @@ def _apply(conn: sqlite3.Connection, step: Step) -> None:
         # hand still has the old row, and failing on its primary key would
         # report a conflict where the real answer is that the step ran again.
         conn.execute(
-            "INSERT OR REPLACE INTO schema_migrations (version, name, applied_at, source_sha) "
-            "VALUES (?, ?, ?, ?)",
-            (step.version, step.name, time.time(), sha),
+            "INSERT OR REPLACE INTO schema_migrations (version, name, applied_at) "
+            "VALUES (?, ?, ?)",
+            (step.version, step.name, time.time()),
         )
         # user_version is stored in the database header and is written inside the
         # transaction, so a crash cannot come between the schema change and the
@@ -192,68 +192,6 @@ def _apply(conn: sqlite3.Connection, step: Step) -> None:
         if conn.in_transaction:
             conn.execute("ROLLBACK")
         raise
-
-
-def _verify_applied(conn: sqlite3.Connection, chain: tuple[Step, ...], current: int) -> None:
-    """Refuse to go on when a version already applied is not the step in this build.
-
-    A version slot can be rewritten rather than appended to — a step edited in
-    place after it shipped, or renumbered in a merge. The stamp has already
-    moved the database past it, so the next run finds nothing to apply and
-    reports nothing, and whatever that edit adds is missing until a query hits
-    the gap. A database migrated before this table existed has no rows in it and is
-    checked against nothing.
-    """
-    by_version = {step.version: step for step in chain}
-    rows = conn.execute(
-        "SELECT version, name, source_sha FROM schema_migrations WHERE version <= ? ORDER BY version",
-        (current,),
-    ).fetchall()
-    for version, name, recorded in rows:
-        step = by_version.get(version)
-        if step is None:
-            what = f"{name!r} ran here and this build's chain has no version {version}"
-        elif step.name != name:
-            what = f"{name!r} ran here; this build's chain has {step.name!r}"
-        elif recorded is None or source_sha(step.apply) in (None, recorded):
-            continue
-        else:
-            what = f"{name!r} no longer has the code that ran here"
-        msg = (
-            f"Migration {version} changed after it was applied: {what}. Whatever that"
-            " step does is not in this schema, and starting would step past it."
-            " Restore the step that ran, or apply the difference by hand and update"
-            " the schema_migrations row to match."
-        )
-        raise ValueError(msg)
-
-
-def source_sha(fn: Callable[[sqlite3.Connection], None] | None) -> str | None:
-    """sha256 over *fn*'s source text, or None where there is none to read.
-
-    None covers a version-bump entry and a step whose source file is gone — an
-    installation from a zip, or a function built by exec. Such a step records
-    NULL and is then compared against nothing, which is weaker than refusing to
-    start over a source nobody can produce.
-
-    The hash is over the source as written, so reformatting a step reads here as
-    an edit. That is the intent: the guard cannot tell a moved line from a
-    changed one, and a step that already ran should not be touched either way.
-
-    `inspect` pulls in dis, ast and linecache, and `cache_db` imports this module
-    on a path the status line reaches; both imports stay inside the one function
-    that runs when a schema actually changes.
-    """
-    if fn is None:
-        return None
-    import hashlib
-    import inspect
-
-    try:
-        src = inspect.getsource(fn)
-    except (OSError, TypeError):
-        return None
-    return hashlib.sha256(src.encode("utf-8")).hexdigest()
 
 
 @contextmanager

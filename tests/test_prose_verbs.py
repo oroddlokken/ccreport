@@ -7,7 +7,6 @@ still fails.
 
 from __future__ import annotations
 
-import ast
 import functools
 import re
 import subprocess
@@ -44,8 +43,6 @@ class Allowed(NamedTuple):
     glob: str
     phrase: str
     reason: str
-    function: str | None = None
-    """Allows the phrase only inside this top-level function."""
 
 
 _LOCK = "a process holds a lock or a transaction: the standard term"
@@ -53,7 +50,6 @@ _HOLD = "the time a lock is held, as a noun"
 _PERSON = "a person sees"
 _NAME = "a Python name, not prose"
 _FORWARD = "carry forward: the standard term for repeating a time series' last value"
-_HASHED = "migrations.run hashes an applied step's source, so its docstring cannot change"
 
 ALLOWED = (
     # Locks and transactions.
@@ -106,10 +102,6 @@ ALLOWED = (
         "tests/test_statusline.py",
         r"\bgated(: list\[|\.append\()|return fetched, ages, gated$|assert gated == ", _NAME,
     ),
-    # Migration steps.
-    Allowed("src/ccreport/cache_db.py", r"this column held nothing", _HASHED, "_migrate_account_source"),
-    Allowed("src/ccreport/cache_db.py", r"^    than carried:", _HASHED, "_migrate_records_file_id"),
-    Allowed("src/ccreport/server/db.py", r"only the machine holding$", _HASHED, "_add_request_timing"),
 )
 
 
@@ -148,13 +140,6 @@ def _files() -> dict[str, str]:
     }
 
 
-def _function_lines(text: str, name: str) -> range:
-    for node in ast.parse(text).body:
-        if isinstance(node, ast.FunctionDef) and node.name == name:
-            return range(node.lineno, (node.end_lineno or node.lineno) + 1)
-    return range(0)
-
-
 def _check(files: dict[str, str], allowed: tuple[Allowed, ...]) -> tuple[list[Hit], list[Allowed]]:
     """The hits no entry covers, and the entries that cover no hit."""
     phrases = [re.compile(entry.phrase) for entry in allowed]
@@ -162,20 +147,13 @@ def _check(files: dict[str, str], allowed: tuple[Allowed, ...]) -> tuple[list[Hi
     used: set[int] = set()
     for path, text in files.items():
         entries = [i for i, entry in enumerate(allowed) if fnmatchcase(path, entry.glob)]
-        scopes: dict[int, range] = {}
         for number, line in enumerate(text.split("\n"), 1):
             for hit in BANNED.finditer(line):
-                covering = set()
-                for i in entries:
-                    if not any(m.start() <= hit.start() and hit.end() <= m.end()
-                               for m in phrases[i].finditer(line)):
-                        continue
-                    if (function := allowed[i].function) is not None:
-                        if i not in scopes:
-                            scopes[i] = _function_lines(text, function)
-                        if number not in scopes[i]:
-                            continue
-                    covering.add(i)
+                covering = {
+                    i for i in entries
+                    if any(m.start() <= hit.start() and hit.end() <= m.end()
+                           for m in phrases[i].finditer(line))
+                }
                 used |= covering
                 if not covering:
                     hits.append(Hit(path, number, line.strip()))
@@ -205,10 +183,9 @@ def test_allowlist_entries_are_used():
 
 def test_the_matcher():
     lock = Allowed("src/*", r"\bholds a lock\b", "a lock")
-    step = Allowed("src/*", r"\bthan carried\b", "hashed", "step")
 
     def lines(text: str, path: str = "src/a.py") -> list[int]:
-        return [hit.line for hit in _check({path: text}, (lock, step))[0]]
+        return [hit.line for hit in _check({path: text}, (lock,))[0]]
 
     assert lines("_hold_lock(_carried_tiers, held_back)") == []
     assert lines("fine\nthe table holds rows") == [2]
@@ -216,8 +193,6 @@ def test_the_matcher():
     assert lines("it holds a lock") == []
     assert lines("it holds a lock", "docs/a.md") == [1], "the glob limits an entry"
     assert lines("it holds a lock and carries rows") == [1], "an entry covers its phrase, not the line"
-    code = 'def step():\n    """Rather than carried."""\n\ndef other():\n    """Rather than carried."""\n'
-    assert lines(code) == [5], "a function entry covers that function alone"
 
 
 def test_the_parts_left_out_keep_the_line_numbers():

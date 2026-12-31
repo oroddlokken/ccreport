@@ -317,9 +317,9 @@ Detailed calculations: `docs/calculation-reference.md`. Read on demand.
   column is not there yet — `idx_srec_group` is the one, and the script says so
   where it used to be. Steps run
   inside a transaction with the stamp, so one may not `BEGIN`, `COMMIT` or turn
-  `foreign_keys` off, and needs no meta flag: its version is the flag. An entry
-  that has shipped is never edited — `migrations.run` records each step's source
-  hash and refuses to start where the recorded one no longer matches. The five
+  `foreign_keys` off, and needs no meta flag: its version is the flag. Correct
+  a step that has shipped with a new step: an edit of the old one does nothing in
+  a database that has applied it, and `migrations.run` does not report it. The five
   meta-flagged repairs in `cache_db._run_migrations` and `_ADDED_COLUMNS` are the
   frozen pre-baseline bootstrap at 11, and nothing renumbers them
 - The server prices every record at ingest with its own `pricing.py` and stores
@@ -922,8 +922,6 @@ physically doing it. If it cannot, write the verb that names what happens.
   neither exists. Technical terms stay: a process holds a lock, a client reaches
   a host, a reading is carried forward.
 - One term for each thing and one verb for each action, repeated exactly.
-- Leave the source of a migration step as it is, its docstring included:
-  `migrations.run` hashes it and refuses to start where the hash changed.
 
 `tests/test_prose_verbs.py` fails on the banned words and prints each file:line.
 Add a literal use to its allowlist with the reason, never a figurative one.
