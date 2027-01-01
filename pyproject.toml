@@ -92,10 +92,8 @@ dev = [
 # wrapping in this tree is hand-chosen.
 line-length = 110
 target-version = "py313"
-
-[tool.ruff.format]
-# A copy that is never edited here, with another line length.
-exclude = ["tests/prose_guard.py"]
+# A copy that is never edited here, with other lint rules and another line length.
+extend-exclude = ["tests/prose_guard.py"]
 
 [tool.ruff.lint]
 select = [
@@ -245,6 +243,7 @@ venv = ".venv"
 # What standard still catches is the one that matters here: a helper returning
 # `dict | None` whose caller subscripts it.
 typeCheckingMode = "standard"
+ignore = ["tests/prose_guard.py"]  # a copy that is never edited here
 stubPath = "./typings"
 reportMissingTypeStubs = "none"  # many third-party packages lack type stubs
 reportPrivateUsage = "none"  # tests and the CLI reach into _prefixed helpers
@@ -253,6 +252,7 @@ reportUnreachable = true
 reportUnnecessaryTypeIgnoreComment = true
 
 [tool.vulture]
+exclude = ["tests/prose_guard.py"]
 ignore_decorators = ["@router.*", "@pytest.fixture*", "@model_validator"]
 
 [tool.coverage.run]
@@ -270,8 +270,8 @@ fail_under = 85
 precision = 2
 
 [tool.py-project-template]
-commit = "05d80846f328c83f711291cb1070412e3d9d7223"
-template_version = 11
+commit = "b745223656d4b019db42ba7f551aae19a7687271"
+template_version = 13
 project_name = "ccreport"
 project_name_lowercase = "ccreport"
 systems = [
