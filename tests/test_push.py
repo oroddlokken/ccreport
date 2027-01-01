@@ -342,7 +342,7 @@ class TestPayload:
 
     def test_a_turn_carries_no_session_and_no_project(self, tmp_path):
         """Nothing for redact() to strip, so a restricted project's turn hands
-        back nothing its records withheld."""
+        back nothing its records left out."""
         from ccreport.scan import Turn
 
         cache_db.save_ccreport_files(

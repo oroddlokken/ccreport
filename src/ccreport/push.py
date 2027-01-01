@@ -138,7 +138,7 @@ class PushResult:
     Reported rather than counted as sent: the spend is real and stays on this
     machine. Claude's pre-capture history needs `ccreport adopt`; Vibe needs
     its explicit declaration. A file with any uncovered record or turn is
-    withheld whole, so no partial watermark moves; once the claim exists, the
+    not offered at all, so no partial watermark moves; once the claim exists, the
     next push offers the whole file."""
     pulled: int = 0
     """Contributing machines the reply named. Zero on a plain push, which asks
@@ -963,7 +963,7 @@ def _payload_turns(rows: list[tuple], timeline) -> list[dict]:
 
     No session id is sent, so there is nothing for redact() to strip: the
     server reads a turn for its model and its duration, and a session id on a
-    restricted project's turn would hand back what its records withheld.
+    restricted project's turn would hand back what its records left out.
     """
     turns = []
     for uuid, ts, model, duration_ms in rows:
@@ -987,7 +987,7 @@ class Built(NamedTuple):
     withheld_paths: frozenset[str] = frozenset()
     """Whole files left unoffered because a record or turn lacked identity, a key or a price.
 
-    Empty files with no withheld rows are not included. No partial file is
+    Empty files with no rows left out are not included. No partial file is
     offered: the server replaces a file's records and turns as one unit.
     """
     unattributed_turns: int = 0
@@ -1601,7 +1601,7 @@ def push_to(server: ServerConfig, *, full: bool = False, db_path: Path | None = 
 
     if replace and not built.withheld_paths and not retry_paths:
         # Last, because it is what says the re-push has no batches left to stamp.
-        # Withheld, rejected and detail-less fingerprint-skipped files are still
+        # Unoffered, rejected and detail-less fingerprint-skipped files are still
         # pending: keeping the stamp makes their next offer replace the old fingerprint
         # instead of reading as unchanged.
         cache_db.write_push_replacing(server.url, False)

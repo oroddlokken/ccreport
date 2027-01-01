@@ -1856,8 +1856,8 @@ Protocol 3 added the timing. `push._payload_record` sends each record's
 the log's line order, and the server never receives the log. Each file object also
 has `turns`, one entry per `ccreport_turns` row with uuid, ts, model,
 duration and the account the change log resolves at that instant. A turn sends
-no session id and no project, so `redact()` has nothing to strip. A turn that no
-account event covers withholds its whole file, like an uncovered record; the
+no session id and no project, so `redact()` has nothing to strip. A file with a
+turn that no account event covers is not offered at all, as with an uncovered record; the
 push result counts these as `unattributed_turns`, the push output has a line with the count,
 and `ccreport server status` prints the adoption hint.
 
@@ -1882,7 +1882,7 @@ counterpart, so every figure on the page is a median.
 `reports.Filters`, before the dedup. A stored turn has no project, so
 `reports.load_turns` keeps the turns whose file has a matching record under the
 same account. `scan.parse_jsonl` gives every record of a Claude log one project,
-so the match is exact. A withheld project name is NULL on the records, so neither
+so the match is exact. A project name that the machine did not send is NULL on the records, so neither
 its calls nor its turns match a project.
 
 ---
@@ -2393,13 +2393,13 @@ has one line for each reason, and `ccreport server status` names the missing
 setting or the command that fixes it.
 After changing the account declaration, `ccreport server push --full` offers
 files whose watermark already moved. A file with any record missing an account
-or usable key, or any turn missing an account, is withheld whole, so setting a
+or usable key, or any turn missing an account, is not offered at all, so setting a
 previously missing key leaves that file pending rather than moving a partial
-watermark; the next push offers the whole file. Missing, non-string and
-otherwise malformed stored Vibe identities take the same local-withholding path
-instead of aborting other files.
+watermark; the next push offers the whole file. A file with a missing, non-string
+or otherwise malformed stored Vibe identity is left out in the same way instead of
+aborting other files.
 `push_to` captures both Vibe settings before payload construction and redaction,
-and keeps the replacement stamp while any pending file was withheld, rejected
+and keeps the replacement stamp while any pending file was rejected, not offered
 or skipped as an unchanged fingerprint, so the next offer replaces the old
 fingerprint instead of reading as unchanged. A source-policy skip has a detail
 and is acknowledged instead, so a disabled source is not resent forever. Ingest
@@ -2492,19 +2492,19 @@ and declared attribution for previous records and push after rotation.
 `tests/test_vibe_push.py` covers declared and unidentified payloads, missing
 and invalid dedup keys, restricted and excluded redaction, a real hook file
 through cache/push/ingest, all three merged-report folds, the report API,
-current Mistral launch prices, pre-launch withholding and reasoning validation,
+current Mistral launch prices, files left out before the launch, reasoning validation,
 source-scoped dedup,
 and the speed and quota-spend boundaries. Its cross-machine regression proves that distinct
 action IDs with identical nonzero content both survive ingest, while one copied
 action ID with different usage dedups across different minted tokens. Further
 cases cover malformed HMAC values and raw identities, redaction without a key,
-empty files, whole-file withholding for mixed records, turns and unpriced
+empty files, whole files left out for mixed records, turns and unpriced
 models, stored-row and incremental-watermark preservation, whole-file retry after
 a model correction, account/key/price reason precedence, rejected and
 detail-less fingerprint-skip retries, source-policy skip acknowledgement,
 mixed-source row preservation and full recovery, the keyless full-push sequence,
 settings snapshots, and the guard that stops an invalid wire key before
-transport. `tests/test_push.py` also covers turn-only withholding and its CLI
+transport. `tests/test_push.py` also covers a file left out for its turns alone and its CLI
 report. `tests/test_protocol.py` and `tests/test_source_switch.py` cover
 protocol 8, the old-server Vibe refusal, and disabled-source ingest/report
 behavior.

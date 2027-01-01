@@ -1,0 +1,146 @@
+# What prose_guard.py reads in this repo. Its docstring describes the keys.
+exclude = [
+    # The vendored uPlot copy.
+    "src/ccreport/server/static/vendor/*",
+    # Copies that are never edited here.
+    "scripts/compare_pages.py",
+    "tests/prose_guard.py",
+    # Report output rendered by the code.
+    "tests/golden/*",
+    # Issue history.
+    ".dogcats/*",
+    # Has the banned words in its entries.
+    "tests/prose_guard.toml",
+    # Generated.
+    "*.lock",
+]
+# Read as they are. Python files are not in the list: names in the code, such as
+# `gated` and `withheld`, would be most of the hits. AGENTS.md is not, because it
+# quotes the banned words.
+every_line = [
+    "README.md",
+    "docs/*.md",
+    "*.html",
+    "*.css",
+    "*.js",
+    "*.sh",
+    "*.toml",
+    "*.yml",
+    "justfile",
+    "Dockerfile",
+    "bin/*",
+    "scripts/*",
+]
+strings = ["*"]
+# A released section is already published as a GitHub Release body.
+unreleased = ["CHANGELOG.md"]
+rule = 'See "Writing prose" in AGENTS.md. A literal use is added to [[allow]] in tests/prose_guard.toml with its reason.'
+
+# Locks and transactions.
+[[allow]]
+path = "*"
+line = '\b[Hh]old(s|ing)? (a|an|the|that) ((exclusive OS|read|writer?|fetch|costs) )?lock\b'
+reason = "a process holds a lock or a transaction: the standard term"
+
+[[allow]]
+path = "src/ccreport/cache_db.py"
+line = 'another writer holds it'
+reason = "a process holds a lock or a transaction: the standard term"
+
+[[allow]]
+path = "src/ccreport/server/db.py"
+line = 'write transaction a push holds'
+reason = "a process holds a lock or a transaction: the standard term"
+
+[[allow]]
+path = "src/ccreport/server/db.py"
+line = 'transaction migrations\.run holds'
+reason = "a process holds a lock or a transaction: the standard term"
+
+[[allow]]
+path = "tests/test_usage_cache.py"
+line = 'holding the one WAL writer slot'
+reason = "a process holds a lock or a transaction: the standard term"
+
+[[allow]]
+path = "tests/test_usage_api.py"
+line = 'legitimately does while holding$'
+reason = "a process holds a lock or a transaction: the standard term"
+
+[[allow]]
+path = "src/ccreport/cache_db.py"
+line = '30 s covers the hold\b'
+reason = "the time a lock is held, as a noun"
+
+[[allow]]
+path = "src/ccreport/cache_db.py"
+line = 'raising the hold without raising this'
+reason = "the time a lock is held, as a noun"
+
+[[allow]]
+path = "src/ccreport/cache_db.py"
+line = 'Set under the hold,'
+reason = "the time a lock is held, as a noun"
+
+[[allow]]
+path = "tests/test_cache_db.py"
+line = 'the fetch hold is 80 s, the costs hold 30 s'
+reason = "the time a lock is held, as a noun"
+
+[[allow]]
+path = "tests/test_cache_db.py"
+line = 'Its hold is a JSONL rescan'
+reason = "the time a lock is held, as a noun"
+
+[[allow]]
+path = "tests/test_usage_api.py"
+line = 'must not stretch the hold past it'
+reason = "the time a lock is held, as a noun"
+
+[[allow]]
+path = "tests/test_usage_api.py"
+line = 'a TTL below the hold$'
+reason = "the time a lock is held, as a noun"
+
+# Time series.
+[[allow]]
+path = "src/ccreport/accounts.py"
+line = 'last reading carried forward'
+reason = "carry forward: the standard term for repeating a time series' last value"
+
+[[allow]]
+path = "src/ccreport/accounts.py"
+line = 'Carried within an account and never across one'
+reason = "carry forward: the standard term for repeating a time series' last value"
+
+[[allow]]
+path = "src/ccreport/accounts.py"
+line = 'carried the previous tier forward'
+reason = "carry forward: the standard term for repeating a time series' last value"
+
+[[allow]]
+path = "tests/test_ccreport.py"
+line = '_carried_tiers carries the reading forward'
+reason = "carry forward: the standard term for repeating a time series' last value"
+
+[[allow]]
+path = "AGENTS.md"
+line = 'a reading is carried forward'
+reason = "carry forward: the standard term for repeating a time series' last value"
+
+# The word "forward" is on the next line in both documents.
+[[allow]]
+path = "AGENTS.md"
+line = '`accounts\._carried_tiers` carries an$'
+reason = "carry forward: the standard term for repeating a time series' last value"
+
+[[allow]]
+path = "docs/calculation-reference.md"
+line = '`accounts\._carried_tiers` carries an$'
+reason = "carry forward: the standard term for repeating a time series' last value"
+
+# Tool terms.
+[[allow]]
+path = "justfile"
+line = 'find dead code with vulture'
+reason = "vulture's own term: dead code"

@@ -131,7 +131,7 @@ class TestBuild:
 
 @pytest.fixture
 def filtered(app, client):
-    """The app fixture, plus a second account's file and one with a withheld project."""
+    """The app fixture, plus a second account's file and one with a project name that was not sent."""
     _push(app, client, "laptop-1", "Laptop",
           [_timed("w", 2.0, project="work & play", account_uuid="acct-2",
                   account_label="work@example.net")],

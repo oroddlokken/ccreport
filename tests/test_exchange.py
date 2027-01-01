@@ -51,8 +51,8 @@ def fake_api(monkeypatch):
 
     def install(rates: dict[str, float]) -> None:
         # BytesIO is already the context manager urlopen's caller expects:
-        # __enter__ returns the stream, __exit__ closes it and swallows
-        # nothing. What it lacks is a way to be constructed from the body.
+        # __enter__ returns the stream, __exit__ closes it and lets
+        # every exception through. What it lacks is a way to be constructed from the body.
         def _urlopen(req, timeout=None):
             return io.BytesIO(json.dumps(_sdmx(rates)).encode())
 

@@ -92,6 +92,8 @@ dev = [
 # wrapping in this tree is hand-chosen.
 line-length = 110
 target-version = "py313"
+# A copy that is never edited here.
+extend-exclude = ["tests/prose_guard.py"]
 
 [tool.ruff.lint]
 select = [

@@ -158,7 +158,7 @@ CREATE INDEX IF NOT EXISTS idx_srec_ts ON server_records(ts);
 -- keyed on the file it came from so a re-push replaces a file's turns with its
 -- records, and with no session or project: what the speed page reads is the
 -- model and the duration, and a turn sent with neither cannot leak the name a
--- restricted machine withheld from its records. uuid is what the reader
+-- restricted machine left out of its records. uuid is what the reader
 -- dedups on, as the client does — a resumed session copies the line into a
 -- second log, and two machines sharing logs push it twice.
 CREATE TABLE IF NOT EXISTS server_turns (

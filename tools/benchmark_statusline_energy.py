@@ -471,7 +471,7 @@ def total_cpu(groups: dict[str, dict]) -> float:
 
 
 def measure_detached(runs: int) -> dict:
-    """The widest fan-out seen over *runs* cold renders.
+    """The most child processes seen over *runs* cold renders.
 
     Sampling ps can only miss a process, never invent one, so the run that saw
     the most is the run that missed the least — a median would report a dropped

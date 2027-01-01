@@ -516,7 +516,7 @@ def load_turns(
     A turn is stored with no project and no account label, so any filter but the
     date is answered by the records of the turn's own file and account. A Claude
     log is parsed to one project, so its records name the project of its turns.
-    Where the machine withheld that name, they name none and no project matches.
+    Where the machine did not send that name, they name none and no project matches.
 
     The filter runs before the dedup, as it does for a record. The first copy by
     rowid is kept, the rule a record's dedup keeps; a turn with no uuid stands for
@@ -732,7 +732,7 @@ the records with no label, and '' starts each group of `projects`."""
 def project_choices(conn: sqlite3.Connection) -> list[str]:
     """Every named project's displayed name, sorted, for a page's project filter.
 
-    A record whose project was withheld is left out, as project_overview leaves it out.
+    A record whose project name was not sent is left out, as project_overview leaves it out.
 
     Each step is one search of idx_srec_group, which starts with the columns named
     here, so the cost follows the number of names and not the number of records.

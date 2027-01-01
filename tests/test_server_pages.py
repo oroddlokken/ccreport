@@ -291,7 +291,7 @@ class TestConnectCommand:
         assert command.endswith("--opt-in-repos 'a;rm,-rf,b'")
 
     def test_the_bare_flag_goes_last(self):
-        """It takes an optional value, so anything after it would be swallowed."""
+        """It takes an optional value, so anything after it would be read as that value."""
         command = tokens.connect_command(
             "http://x/", "t", networks="10.0.0.0/8", restricted=True,
         )

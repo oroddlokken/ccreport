@@ -328,7 +328,7 @@ Detailed calculations: `docs/calculation-reference.md`. Read on demand.
   a stored zero, which is a week of money that looks like an idle week. Only
   the `<...>` pseudo-models cost a known zero
 - The client checks a Vibe record's price before it offers the file.
-  `push.build_files` withholds the whole file when any record has no verified
+  `push.build_files` leaves out the whole file when any record has no verified
   price, counts those records and names their models in the push output, and
   leaves the watermark unmoved. The server check above remains the boundary for
   direct ingest and older clients
@@ -461,13 +461,13 @@ Detailed calculations: `docs/calculation-reference.md`. Read on demand.
   `_keep` and push apply it at read time, so existing and orphaned cache rows
   need no migration, and the rollup fingerprint includes it. After changing the
   declaration, a `--full` push offers files whose watermark already moved. A
-  file with any record or turn no identity covers is withheld whole, since the
+  file with any record or turn no identity covers is not offered at all, since the
   server replaces what it has per (machine, path) and a partial or emptied file
   could erase rows it may be the only copy of; no partial watermark moves. Once
   the claim exists, the next push offers the whole file, or `--full` recovers a
   file an earlier push acknowledged only in part. `PushResult.unattributed_turns`
   counts turns omitted for want of an account, and the CLI prints the adoption
-  hint rather than leaving a turn-only withholding silent
+  hint also when only turns were left out
 - `~/.config/ccreport/push.toml` is the machine's whole push policy — server,
   token, `restricted`, `allow`, `exclude`, `salt`, `networks`,
   `interval_minutes` — written by
@@ -532,11 +532,11 @@ Detailed calculations: `docs/calculation-reference.md`. Read on demand.
   bump: protocol 7 rejected every Vibe record, so no stored bytes used the old
   shape. `vibe_account_uuid` and `vibe_dedup_key` are not in `policy_hash`.
   Changing the account declaration needs the documented `--full` push. A file
-  with any record or turn lacking an identity or usable key is withheld whole,
+  with any record or turn lacking an identity or usable key is not offered at all,
   so setting a previously missing key leaves the whole file pending rather than
   moving a partial watermark. `push_to` captures both Vibe settings before
   payload construction and redaction, and keeps the replacement stamp while any
-  pending file was withheld, rejected or skipped as an unchanged fingerprint,
+  pending file was rejected, not offered or skipped as an unchanged fingerprint,
   so their next offer cannot read as unchanged. A source-policy skip has a
   detail and is acknowledged instead, so a disabled source is not resent forever.
   It refuses an invalid Vibe wire key after redaction
@@ -569,7 +569,7 @@ Detailed calculations: `docs/calculation-reference.md`. Read on demand.
   batch rather than after the loop and the new policy is stored before the
   first one goes out. The clear and the `replace` stamping are separate for
   that reason: `read_push_replacing` keeps the stamp after a run that died
-  partway or left a file withheld, rejected or skipped as an unchanged
+  partway, or in which a file was rejected, not offered or skipped as an unchanged
   fingerprint, where clearing again would throw away the batches the server already stored, and dropping
   the stamp would offer the rest as an ordinary push that the server's
   (mtime_ns, size) skip then ignores
@@ -908,14 +908,14 @@ docs, comments and docstrings. Test each verb whose subject is a system,
 component, file, table, request, record or number: picture the subject
 physically doing it. If it cannot, write the verb that names what happens.
 
-- Write is / are / has / contains, not holds, carries, sits, serves as,
-  represents, maintains, features.
-- Write arrives / is written / is stored (not lands), is in (not sits in, lives
-  in), appears / is reported (not surfaces), is passed to (not feeds), reads /
-  receives (not sees), is used / takes precedence (not wins, beats), stops (not
-  dies). In place of silently or quietly, say what is or is not logged, printed
-  or returned. Name the reason or the affected data in place of load-bearing,
-  blast radius, seam, gated, dead.
+- Write is / are / has / contains, not "holds", "carries", "sits", "serves as",
+  "represents", "maintains", "features".
+- Write arrives / is written / is stored (not "lands"), is in (not "sits in",
+  "lives in"), appears / is reported (not "surfaces"), is passed to (not
+  "feeds"), reads / receives (not "sees"), is used / takes precedence (not
+  "wins", "beats"), stops (not "dies"). In place of "silently" or "quietly", say
+  what is or is not logged, printed or returned. Name the reason or the affected
+  data in place of "load-bearing", "blast radius", "seam", "gated", "dead".
 - Term order: the field's accepted term first (SQLite, HTTP, token pricing,
   packaging), then Claude Code's, Anthropic's or another vendor's documented
   term for behaviour only that vendor has, and a word of our own only where
@@ -924,7 +924,9 @@ physically doing it. If it cannot, write the verb that names what happens.
 - One term for each thing and one verb for each action, repeated exactly.
 
 `tests/test_prose_verbs.py` fails on the banned words and prints each file:line.
-Add a literal use to its allowlist with the reason, never a figurative one.
+Add a literal use to `[[allow]]` in `tests/prose_guard.toml` with the reason,
+never a figurative one. Of a Python file it reads the comments, docstrings and
+strings. `tests/prose_guard.py` is a copy: do not edit it.
 
 ## Development
 

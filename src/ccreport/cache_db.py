@@ -1486,7 +1486,7 @@ def _claim_snapshot_tmp(tmp: Path) -> bool:
     target.exists() alone does not serialise anything — it is checked before a
     copy that takes seconds, so every process that starts within that window
     runs a full copy of the DB and only the last rename is kept.
-    An exclusive create makes the losers cheap: they skip the copy entirely.
+    With an exclusive create the other processes cost little: they skip the copy entirely.
     """
     def _create() -> None:
         os.close(os.open(tmp, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600))
@@ -1938,7 +1938,7 @@ def _release_lock(prefix: str) -> None:
     conn = get_connection()
     owner = _lock_owners.get(prefix)
     if owner is not None and _get_meta(conn, f"{prefix}_lock_owner") != owner:
-        # Not our lock — another process took over after staleness timeout
+        # Not our lock — another process acquired it after the staleness timeout
         _lock_owners.pop(prefix, None)
         return
     conn.execute(
@@ -4638,7 +4638,7 @@ def read_push_replacing(server_url: str) -> bool:
     """Whether a re-push that must overwrite matching fingerprints is unfinished.
 
     Set when a policy change clears the watermark, cleared only when no pending
-    file was withheld, rejected or skipped as an unchanged fingerprint. In
+    file was rejected, not offered or skipped as an unchanged fingerprint. In
     between it is what tells a resumed run to keep stamping `replace`: the policy is already stored by
     then, so without it the remaining files would go out as an ordinary push and
     the server would skip every one whose fingerprint had not moved.

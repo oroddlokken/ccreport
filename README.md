@@ -427,8 +427,8 @@ files still follow the normal config-hash invalidation. Set both values before
 the first push. After changing the account declaration, run
 `ccreport server push --full` so files with an earlier watermark are offered
 again. A file with any record missing an account, usable key or verified model
-price, or any turn missing an account, is withheld whole: no partial file is
-offered and its watermark does not move. The push output counts uncovered turns
+price, or any turn missing an account, is not offered at all: no part of it is
+sent and its watermark does not move. The push output counts uncovered turns
 and unpriced Vibe records separately, and names the unpriced models. Once the
 missing setting, price or model evidence is restored, the next push offers the
 whole file; use `--full` when recovering a file an earlier push acknowledged
@@ -445,7 +445,7 @@ the server; ccreport does not automate that. Identified records with a usable
 dedup key push to a protocol 8 server and appear in its merged reports; update
 the server before the client. Records missing either setting stay local, and
 the push output names the missing setting. A file containing a model without a
-verified price is withheld whole rather than offered for the server to reject;
+verified price is left out whole rather than offered for the server to reject;
 no zero cost is stored. Mistral Large 4 and Mistral 5 Flash use their official
 launch prices, including cached input.
 
