@@ -68,14 +68,15 @@ include = [
 
 # PEP 735 dependency groups — NOT [project.optional-dependencies].
 # A lower bound has the next major as its upper bound, so a new major is installed
-# only after someone raises it.
+# only after someone raises it. An exact pin needs a comment with the reason, since
+# each new release of the package needs an edit here.
 [dependency-groups]
 dev = [
     "ruff>=0.17.8,<1",
     "vulture>=2.16,<3",
     "pyright>=1.1.414,<2",
     "pytest>=9.2.0,<10",
-    "pytest-cov==7.1.0",
+    "pytest-cov>=7.1.0,<8",
     "pytest-xdist[psutil]>=3.9.0,<4",
     "pytest-timeout>=2.4.0,<3",
     "pytest-testmon>=2.4.2,<3",
@@ -265,8 +266,8 @@ fail_under = 85
 precision = 2
 
 [tool.py-project-template]
-commit = "22b90b4df26b8c4b0859ec90e6cc5615e5f03234"
-template_version = 10
+commit = "05d80846f328c83f711291cb1070412e3d9d7223"
+template_version = 11
 project_name = "ccreport"
 project_name_lowercase = "ccreport"
 systems = [

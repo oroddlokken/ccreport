@@ -515,7 +515,7 @@ def sample_power(samples: int) -> dict:
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    ap = argparse.ArgumentParser(description=(__doc__ or "").split("\n")[0])
     ap.add_argument("--runs", type=int, default=3,
                     help="timed runs per command (median reported, default 3)")
     ap.add_argument("--samples", type=int, default=8,
@@ -662,7 +662,7 @@ def main() -> int:
         print(f"  idle:  cpu {idle['cpu_w']:.2f}W   sys {idle['sys_w']:.2f}W")
         print(f"  load:  cpu {load['cpu_w']:.2f}W   sys {load['sys_w']:.2f}W"
               f"   ({renders_done} renders in {load_duration:.0f}s)")
-        if "j_per_render" in (measured or {}):
+        if measured and "j_per_render" in measured:
             print(f"  measured: {measured['j_per_render']:.2f} J/render")
         else:
             print(f"  delta below noise floor (<{NOISE_FLOOR_W}W) — "

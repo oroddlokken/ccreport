@@ -1,13 +1,15 @@
 FROM ghcr.io/astral-sh/uv:0.13.5-python3.13-alpine@sha256:1fd17509ae6051e6cad9dc1b83705483c0b24a15740b3c4d230b6b6f2e2a0241 AS builder
 
-RUN --mount=type=cache,sharing=locked,target=/var/cache/apk apk update && apk add git
+RUN --mount=type=cache,id=ccreport-apk,sharing=locked,target=/var/cache/apk apk update && apk add git
 
 WORKDIR /app
 
 # --no-install-project keeps this layer cacheable: only pyproject.toml and
 # uv.lock invalidate it, not a source change.
 COPY pyproject.toml uv.lock ./
-RUN --mount=type=cache,target=/root/.cache uv sync --no-dev --no-install-project --frozen --compile-bytecode
+# Give every cache mount an id with this project's name. Without one, all apps that the
+# same builder builds share the cache, and code run in one build can change the others.
+RUN --mount=type=cache,id=ccreport-uv,target=/root/.cache uv sync --frozen --no-dev --no-install-project --compile-bytecode
 
 FROM ghcr.io/astral-sh/uv:0.13.5-python3.13-alpine@sha256:1fd17509ae6051e6cad9dc1b83705483c0b24a15740b3c4d230b6b6f2e2a0241
 

@@ -1,5 +1,8 @@
 TEST_WORKERS := "8"
 
+# the folders that fmt, lint, lint-pyright and vulture read
+CODE_DIRS := "src tests tools"
+
 # list all targets
 default:
     @just --list
@@ -10,7 +13,7 @@ var:
 
 # apply ruff's autofixes — no `ruff format`, the wrapping here is hand-chosen
 fmt:
-    uv run ruff check --fix --unsafe-fixes src tests tools
+    uv run ruff check --fix --unsafe-fixes {{CODE_DIRS}}
 
 # all of formatting is `just fmt` — `ruff format` stays out on purpose
 fmt-all:
@@ -18,12 +21,12 @@ fmt-all:
 
 # lint the code
 lint:
-    uv run ruff check src tests tools
+    uv run ruff check {{CODE_DIRS}}
 
 # lint using pyright
 # the version uv.lock has, so that a pyright release cannot fail CI on its own
 lint-pyright:
-    uv run pyright src tests
+    uv run pyright {{CODE_DIRS}}
 
 # lint using ty, pinned in pyproject.toml
 lint-ty:
@@ -39,9 +42,10 @@ lint-all:
 audit:
     uv audit --preview-features audit-command --locked
 
+# The glob also matches vulture_whitelist_project.py, the project's own names.
 # find dead code with vulture
 vulture:
-    uv run vulture src tests vulture_whitelist.py
+    uv run vulture {{CODE_DIRS}} vulture_whitelist*.py
 
 # render every banner and colored token the status line can emit
 banners:
