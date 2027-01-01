@@ -3,13 +3,14 @@
 The script switches branches in the clone rather than in a worktree, so the
 cases here cover what that costs: the branch it leaves you on, a release
 branch that exists only on the remote, and a rejected push that must not
-publish its RC tag.
+publish its RC tag. CI on main has to pass before anything is pushed.
 """
 
 from __future__ import annotations
 
 import os
 import subprocess
+import time
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -47,11 +48,12 @@ def git(cwd: Path, *args: str) -> str:
     ).stdout
 
 
-def _make_gh_stub(bin_dir: Path) -> None:
-    """Put a ``gh`` on PATH that reports no PR and creates a fake one.
+def _make_gh_stub(bin_dir: Path, *, runs: str | None = None, watch: str = "exit 0") -> None:
+    """Put a `gh` on PATH that reports no PR and creates a fake one.
 
-    release-prep calls gh for PR discovery and creation; neither is under test
-    here, and a real gh would try to reach GitHub.
+    A real gh would try to reach GitHub. ``runs`` is the list of CI runs on main, one
+    "commit id" per line, and by default main has one. ``watch`` is the body of
+    ``gh run watch``.
     """
     bin_dir.mkdir(parents=True, exist_ok=True)
     stub = bin_dir / "gh"
@@ -61,10 +63,40 @@ def _make_gh_stub(bin_dir: Path) -> None:
         '    echo "https://example.invalid/pr/1"\n'
         "    exit 0\n"
         "fi\n"
+        'if [[ "$1 $2" == "run list" ]]; then\n'
+        + ('    echo "$(git rev-parse main) 1"\n' if runs is None else f"    printf '%s' '{runs}'\n")
+        + "    exit 0\n"
+        "fi\n"
+        f'if [[ "$1 $2" == "run watch" ]]; then\n    {watch}\nfi\n'
         "exit 1\n",
         encoding="utf-8",
     )
     stub.chmod(0o755)
+
+
+def _make_just_stub(bin_dir: Path, body: str) -> None:
+    """Put a `just` on PATH, in place of the lint and test recipes."""
+    stub = bin_dir / "just"
+    stub.write_text(f"#!/usr/bin/env bash\n{body}\n", encoding="utf-8")
+    stub.chmod(0o755)
+
+
+def _commit(repo: Path, name: str, *, push: bool = True) -> str:
+    """Commit a file on main and return the commit."""
+    path = repo / name
+    path.parent.mkdir(exist_ok=True)
+    path.write_text("x\n", encoding="utf-8")
+    git(repo, "add", "-A")
+    git(repo, "commit", "-m", f"Add {name}")
+    if push:
+        git(repo, "push", "origin", "main")
+    return git(repo, "rev-parse", "HEAD").strip()
+
+
+def _assert_nothing_published(remote: Path) -> None:
+    """Assert that the remote has neither a tag nor a release branch."""
+    assert git(remote, "tag", "-l").strip() == ""
+    assert git(remote, "branch", "--list", "release/*").strip() == ""
 
 
 def _make_watch_gh_stub(bin_dir: Path, counter: Path) -> None:
@@ -90,6 +122,7 @@ def _make_watch_gh_stub(bin_dir: Path, counter: Path) -> None:
         '        if [[ "$n" -ge 2 ]]; then exit 0; fi\n'
         '        echo "no checks reported on the branch" >&2; exit 1 ;;\n'
         '    "pr create"*) echo "https://example.invalid/pr/1" ;;\n'
+        '    "run list -w ci.yml"*) echo "$(git rev-parse main) 1" ;;\n'
         '    "run list"*) echo 12345 ;;\n'
         '    "run watch"*) exit 0 ;;\n'
         "    *) exit 1 ;;\n"
@@ -113,6 +146,7 @@ def _run_script(
         **os.environ,
         **_GIT_ENV,
         "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}",
+        "CI_RUN_ATTEMPTS": "1",
     }
     return subprocess.run(
         ["bash", str(SCRIPT), *args],
@@ -227,6 +261,25 @@ class TestRemoteOnlyBranch:
         assert result.returncode == 0, result.stdout + result.stderr
         assert git(repo, "rev-parse", "--abbrev-ref", "HEAD").strip() == "main"
 
+    def test_a_new_release_branch_starts_from_main(
+        self,
+        remote_and_clone: tuple[Path, Path],
+        gh_stub: Path,
+    ) -> None:
+        """A run started on another branch must not release that branch's commits."""
+        _remote, repo = remote_and_clone
+        git(repo, "checkout", "-q", "-b", "feature")
+        (repo / "feature.txt").write_text("feature\n", encoding="utf-8")
+        git(repo, "add", "-A")
+        git(repo, "commit", "-qm", "Unreleased work")
+
+        result = _run_script(repo, gh_stub, ["-W", "--skip-checks", "9.9.5"])
+
+        assert result.returncode == 0, result.stdout + result.stderr
+        released = git(repo, "ls-tree", "--name-only", "release/v9.9.5")
+        assert "feature.txt" not in released
+        assert git(repo, "rev-parse", "--abbrev-ref", "HEAD").strip() == "feature"
+
 
 class TestRejectedBranchPush:
     """A branch push the remote refuses must not leave a tag behind."""
@@ -304,6 +357,100 @@ class TestWatchPhase:
         assert result.returncode == 0, result.stdout + result.stderr
         assert counter.read_text(encoding="utf-8").strip() == "2"
         assert "All checks passed" in result.stdout
+
+
+class TestMainCi:
+    """Nothing is pushed before CI has passed on main."""
+
+    def test_failed_ci_publishes_nothing(self, tmp_path: Path, remote_and_clone: tuple[Path, Path]) -> None:
+        """A failed run stops the release and is named."""
+        remote, repo = remote_and_clone
+        bin_dir = tmp_path / "bin"
+        _make_gh_stub(bin_dir, watch="exit 1")
+
+        result = _run_script(repo, bin_dir, ["-W", "--skip-checks", "9.9.7"])
+
+        assert result.returncode != 0
+        assert "gh run view 1 --log-failed" in result.stderr
+        _assert_nothing_published(remote)
+
+    def test_missing_run_publishes_nothing(self, tmp_path: Path, remote_and_clone: tuple[Path, Path]) -> None:
+        """The run of an earlier commit does not count when code changed since."""
+        remote, repo = remote_and_clone
+        tested = git(repo, "rev-parse", "HEAD").strip()
+        _commit(repo, "code.txt")
+        bin_dir = tmp_path / "bin"
+        _make_gh_stub(bin_dir, runs=f"{tested} 1")
+
+        result = _run_script(repo, bin_dir, ["-W", "--skip-checks", "9.9.7"])
+
+        assert result.returncode != 0
+        assert "No CI run on main" in result.stderr
+        _assert_nothing_published(remote)
+
+    def test_unpushed_main_publishes_nothing(
+        self, tmp_path: Path, remote_and_clone: tuple[Path, Path]
+    ) -> None:
+        """CI has not tested a commit that is only in the clone."""
+        remote, repo = remote_and_clone
+        _commit(repo, "code.txt", push=False)
+        bin_dir = tmp_path / "bin"
+        _make_gh_stub(bin_dir)
+
+        result = _run_script(repo, bin_dir, ["-W", "--skip-checks", "9.9.7"])
+
+        assert result.returncode != 0
+        assert "not pushed" in result.stderr
+        _assert_nothing_published(remote)
+
+    def test_issue_changes_use_the_run_before_them(
+        self, tmp_path: Path, remote_and_clone: tuple[Path, Path]
+    ) -> None:
+        """ci.yml does not run for a push that changes only .dogcats/."""
+        remote, repo = remote_and_clone
+        tested = _commit(repo, "code.txt")
+        _commit(repo, ".dogcats/issues.jsonl")
+        bin_dir = tmp_path / "bin"
+        _make_gh_stub(bin_dir, runs=f"{tested} 1")
+
+        result = _run_script(repo, bin_dir, ["-W", "--skip-checks", "9.9.7"])
+
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert git(remote, "tag", "-l").strip() == "v9.9.7-rc.1"
+
+    def test_local_checks_run_during_the_wait(
+        self, tmp_path: Path, remote_and_clone: tuple[Path, Path]
+    ) -> None:
+        """CI finishes here only after the local tests have started."""
+        remote, repo = remote_and_clone
+        started = tmp_path / "started"
+        bin_dir = tmp_path / "bin"
+        _make_gh_stub(
+            bin_dir,
+            watch=f"for _ in $(seq 100); do [[ -e '{started}' ]] && exit 0; sleep 0.1; done; exit 1",
+        )
+        _make_just_stub(bin_dir, f"[[ $1 != test-all ]] || touch '{started}'")
+
+        result = _run_script(repo, bin_dir, ["-W", "9.9.7"])
+
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert git(remote, "tag", "-l").strip() == "v9.9.7-rc.1"
+
+    def test_failed_local_check_stops_the_wait(
+        self, tmp_path: Path, remote_and_clone: tuple[Path, Path]
+    ) -> None:
+        """The script ends at once, and does not wait for a run that is in progress."""
+        remote, repo = remote_and_clone
+        bin_dir = tmp_path / "bin"
+        _make_gh_stub(bin_dir, watch="exec sleep 25")
+        _make_just_stub(bin_dir, "sleep 0.5; exit 1")
+
+        start = time.monotonic()
+        result = _run_script(repo, bin_dir, ["-W", "9.9.7"])
+
+        assert result.returncode != 0
+        assert time.monotonic() - start < 20
+        _assert_nothing_published(remote)
 
 
 class TestCodeHash:

@@ -20,13 +20,14 @@ usage() {
 Usage: $(basename "$0") [--no-watch] [--skip-checks] <version>
 
 Prepare a release: run checks, create RC tag, push branch, open PR.
+Requires that CI on main has passed, and waits for it while the local checks run.
 
 Arguments:
   <version>       Version to release (e.g. 0.9.3 or v0.9.3)
 
 Options:
   -W, --no-watch      Skip watching CI/release actions after prep
-  --skip-checks       Skip local lint-all and test-all
+  --skip-checks       Skip local lint-all and test-all, but still require CI on main
   -h, --help          Show this help
 EOF
 }
@@ -69,8 +70,23 @@ fi
 [[ -z "$(git status --porcelain)" ]] || die "Working tree is dirty — commit or stash first."
 ORIGINAL_REF=$(git symbolic-ref --quiet --short HEAD || git rev-parse HEAD)
 
-restore() { git checkout --quiet "$ORIGINAL_REF" 2>/dev/null || true; }
-trap restore EXIT
+# The release is made from this commit, also when main gets a new one during the checks.
+RELEASE_COMMIT=$(git rev-parse main)
+git fetch --quiet origin main
+if ! git merge-base --is-ancestor "$RELEASE_COMMIT" FETCH_HEAD; then
+    die "main has commits that are not pushed. Push them first, so that CI tests them."
+fi
+
+CI_PID=""
+cleanup() {
+    [[ -z "$CI_PID" ]] || kill "$CI_PID" 2>/dev/null || true
+    git checkout --quiet "$ORIGINAL_REF" 2>/dev/null || true
+}
+trap cleanup EXIT
+
+info "Waiting for CI on main, in the background…"
+"$(dirname "${BASH_SOURCE[0]}")/wait-for-main-ci" "$RELEASE_COMMIT" &
+CI_PID=$!
 
 # ── Phase 1: Local checks ────────────────────────────────────────────
 if [[ "$SKIP_CHECKS" == false ]]; then
@@ -84,6 +100,10 @@ if [[ "$SKIP_CHECKS" == false ]]; then
 else
     warn "Skipping local checks (--skip-checks)"
 fi
+
+wait "$CI_PID" || die "CI on main has not passed for ${RELEASE_COMMIT}. Nothing was published."
+CI_PID=""
+ok "CI on main passed"
 
 # ── Phase 1: Release prep ────────────────────────────────────────────
 
@@ -111,7 +131,7 @@ elif git ls-remote --exit-code --heads origin "${BRANCH}" >/dev/null 2>&1; then
     git fetch --quiet origin "${BRANCH}:${BRANCH}"
     git checkout --quiet "${BRANCH}"
 else
-    git checkout --quiet -b "${BRANCH}"
+    git checkout --quiet -b "${BRANCH}" "$RELEASE_COMMIT"
     REUSING_BRANCH=false
 fi
 
@@ -119,10 +139,10 @@ if [[ "$REUSING_BRANCH" == true ]]; then
     # If main has new commits the release branch doesn't include, hard-reset
     # the branch to main so any fixes merged since the previous RC are
     # picked up. The changelog stamp gets re-created below.
-    NEW_ON_MAIN=$(git rev-list --count "HEAD..main")
+    NEW_ON_MAIN=$(git rev-list --count "HEAD..${RELEASE_COMMIT}")
     if [[ "$NEW_ON_MAIN" -gt 0 ]]; then
         info "Syncing ${BRANCH} to main (${NEW_ON_MAIN} new commit(s) since previous RC)"
-        git reset --hard --quiet main
+        git reset --hard --quiet "$RELEASE_COMMIT"
         NEEDS_FORCE_PUSH=true
     fi
 fi

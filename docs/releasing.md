@@ -8,6 +8,12 @@ Releasing is the user's call. Read this before running anything in it.
 resets an existing `release/v<version>` branch to `main`, force-pushes it with lease, pushes a
 `vX.Y.Z-rc.N` tag, and opens a pull request.
 
+CI on `main` is required too, and the script waits for it while the local checks run. Nothing is
+pushed before it has passed. `main` must be pushed, and the release is made from the commit `main` was
+on when the script started. `--skip-checks` skips the local run, not CI. `scripts/wait-for-main-ci`
+does the waiting. When only `.dogcats/` changed since the last CI run, it uses that run, because
+`ci.yml` does not run for such a push.
+
 The branch work happens in this clone rather than in a worktree. The tree has to be clean, and
 the script checks out `release/v<version>` and returns you to the branch you started on.
 

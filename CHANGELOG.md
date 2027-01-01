@@ -53,6 +53,7 @@
 
 ### Development
 
+- **`just release-prep` requires green CI on `main` before it pushes a tag.** It waits for CI while the local checks run, and releases the commit `main` was on when it started. `main` must be pushed, and `--skip-checks` skips only the local checks (closes ccreport-p30a).
 - **CI skips lint and the tests for code that already passed.** A release pull request changes only `CHANGELOG.md`, so a release runs them once on GitHub instead of four times. "Re-run all jobs" still runs everything, and a push that changes only issues starts no run.
 - **`just audit` checks the dependencies for known vulnerabilities**, and GitHub runs it on every push to `main` and once a week.
 - **The server in the Docker image can no longer change its own code**: root owns the source and the packages.
